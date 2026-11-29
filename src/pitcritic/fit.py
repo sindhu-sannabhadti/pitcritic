@@ -1,0 +1,113 @@
+"""Fit the lap-time model for one race from cached OpenF1 data.
+
+Clean-lap policy (placeholder defaults; the project owner decides these):
+  - drop lap 1, in-laps, out-laps, SC/VSC laps and the lap after, wet compounds,
+  - drop laps slower than SLOW_LIMIT x the race's fastest clean lap,
+  - drop compounds with fewer than MIN_COMPOUND_LAPS clean laps.
+"""
+
+import statistics
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from pitcritic import openf1
+from pitcritic.audit import neutralised_laps
+from pitcritic.model import Model
+
+DRY = ("SOFT", "MEDIUM", "HARD")
+SLOW_LIMIT = 1.07
+MIN_COMPOUND_LAPS = 30
+
+
+@dataclass
+class Fit:
+    model: Model
+    n_laps_used: int
+    resid_std: float
+    pit_loss_n: int
+
+
+def _tidy(session_key: int) -> tuple[pd.DataFrame, list[dict], set[int]]:
+    laps = pd.DataFrame(openf1.load(session_key, "laps"))
+    stints = openf1.load(session_key, "stints")
+    sc, vsc, _ = neutralised_laps(openf1.load(session_key, "race_control"))
+    neutral = sc | vsc | {n + 1 for n in sc | vsc}
+
+    rows = []
+    for s in stints:
+        for lap in range(s["lap_start"], s["lap_end"] + 1):
+            rows.append((str(s["driver_number"]), lap, s["compound"], s["tyre_age_at_start"] + lap - s["lap_start"] + 1))
+    tyre = pd.DataFrame(rows, columns=["driver", "lap", "compound", "age"])
+    laps = laps.rename(columns={"driver_number": "driver", "lap_number": "lap", "lap_duration": "time"})
+    laps["driver"] = laps["driver"].astype(str)
+    df = laps[["driver", "lap", "time", "is_pit_out_lap"]].merge(tyre, on=["driver", "lap"], how="inner")
+    return df.dropna(subset=["time"]), openf1.load(session_key, "pit"), neutral
+
+
+def fit_race(session_key: int, drivers: set[str] | None = None) -> Fit:
+    """Fit on `drivers` only (default: all), so the held-out drivers can be predicted fairly."""
+    df, pits, neutral = _tidy(session_key)
+    in_laps = {(str(p["driver_number"]), p["lap_number"]) for p in pits}
+    out_laps = {(d, lap + 1) for d, lap in in_laps}
+    mark = [(d, lap) for d, lap in zip(df["driver"], df["lap"], strict=True)]
+    pit_related = np.array([m in in_laps or m in out_laps for m in mark])
+
+    ok = (
+        (df["lap"] > 1) & ~pit_related & ~df["is_pit_out_lap"].fillna(False).astype(bool)
+        & ~df["lap"].isin(neutral) & df["compound"].isin(DRY)
+    )
+    clean = df[ok]
+    clean = clean[clean["time"] <= SLOW_LIMIT * clean["time"].min()]
+    if drivers is not None:
+        clean = clean[clean["driver"].isin(drivers)]
+    counts = clean["compound"].value_counts()
+    comps = [c for c in DRY if counts.get(c, 0) >= MIN_COMPOUND_LAPS]
+    clean = clean[clean["compound"].isin(comps)]
+    drv = sorted(clean["driver"].unique())
+
+    cols = [(clean["compound"] == c).astype(float) for c in comps]
+    cols += [(clean["compound"] == c) * clean["age"].astype(float) for c in comps]
+    cols.append(clean["lap"].astype(float))
+    cols += [(clean["driver"] == d).astype(float) for d in drv[1:]]
+    X = np.column_stack(cols)
+    y = clean["time"].to_numpy()
+    beta, *_ = np.linalg.lstsq(X, y, rcond=None)
+    resid = y - X @ beta
+
+    k = len(comps)
+    dummies = np.concatenate([[0.0], beta[2 * k + 1:]])
+    shift = dummies.mean()
+    model = Model(
+        base={c: float(beta[i] + shift) for i, c in enumerate(comps)},
+        deg={c: float(beta[k + i]) for i, c in enumerate(comps)},
+        fuel=float(beta[2 * k]),
+        pit_loss=0.0,
+        driver_offsets={d: float(v - shift) for d, v in zip(drv, dummies, strict=True)},
+    )
+    pit_loss, n_pit = _pit_loss(df, in_laps, neutral, model)
+    return Fit(
+        model=Model(**{**model.__dict__, "pit_loss": pit_loss}),
+        n_laps_used=len(clean),
+        resid_std=float(resid.std()),
+        pit_loss_n=n_pit,
+    )
+
+
+def _pit_loss(df: pd.DataFrame, in_laps: set, neutral: set[int], model: Model) -> tuple[float, int]:
+    """Median excess of (in-lap + out-lap) over what the model predicts without a stop."""
+    by = df.set_index(["driver", "lap"])
+    excess = []
+    for d, lap in in_laps:
+        if d not in model.driver_offsets or {lap, lap + 1} & neutral:
+            continue
+        if (d, lap) not in by.index or (d, lap + 1) not in by.index:
+            continue
+        a, b = by.loc[(d, lap)], by.loc[(d, lap + 1)]
+        if a["compound"] not in model.base or b["compound"] not in model.base:
+            continue
+        m = model.for_driver(d)
+        pred = m.lap_time(lap, a["compound"], int(a["age"])) + m.lap_time(lap + 1, b["compound"], int(b["age"]))
+        excess.append(float(a["time"] + b["time"] - pred))
+    return (statistics.median(excess) if excess else float("nan")), len(excess)
