@@ -39,8 +39,9 @@ def _tidy(session_key: int) -> tuple[pd.DataFrame, list[dict], set[int]]:
     rows = []
     for s in stints:
         for lap in range(s["lap_start"], s["lap_end"] + 1):
-            rows.append((str(s["driver_number"]), lap, s["compound"], s["tyre_age_at_start"] + lap - s["lap_start"] + 1))
-    tyre = pd.DataFrame(rows, columns=["driver", "lap", "compound", "age"])
+            age = s["tyre_age_at_start"] + lap - s["lap_start"] + 1
+            rows.append((str(s["driver_number"]), lap, s["compound"], age, s["stint_number"]))
+    tyre = pd.DataFrame(rows, columns=["driver", "lap", "compound", "age", "stint"])
     laps = laps.rename(columns={"driver_number": "driver", "lap_number": "lap", "lap_duration": "time"})
     laps["driver"] = laps["driver"].astype(str)
     df = laps[["driver", "lap", "time", "is_pit_out_lap"]].merge(tyre, on=["driver", "lap"], how="inner")
@@ -51,8 +52,8 @@ def _pit_laps(pits: list[dict]) -> set[tuple[str, int]]:
     return {(str(p["driver_number"]), p["lap_number"]) for p in pits}
 
 
-def _clean_laps(df: pd.DataFrame, pits: list[dict], neutral: set[int], drivers: set[str] | None) -> pd.DataFrame:
-    """Clean laps of `drivers` (default all). The slow-lap reference uses only those drivers' laps."""
+def _structural_clean(df: pd.DataFrame, pits: list[dict], neutral: set[int]) -> pd.DataFrame:
+    """Laps that are structurally clean: not lap 1, in/out, neutralised, or on a non-dry compound."""
     in_laps = _pit_laps(pits)
     out_laps = {(d, lap + 1) for d, lap in in_laps}
     pit_related = np.array([m in in_laps or m in out_laps for m in zip(df["driver"], df["lap"], strict=True)])
@@ -60,10 +61,39 @@ def _clean_laps(df: pd.DataFrame, pits: list[dict], neutral: set[int], drivers: 
         (df["lap"] > 1) & ~pit_related & ~df["is_pit_out_lap"].fillna(False).astype(bool)
         & ~df["lap"].isin(neutral) & df["compound"].isin(DRY)
     )
-    clean = df[ok]
+    return df[ok]
+
+
+def _clean_laps(df: pd.DataFrame, pits: list[dict], neutral: set[int], drivers: set[str] | None) -> pd.DataFrame:
+    """Clean laps of `drivers` (default all). The slow-lap reference uses only those drivers' laps."""
+    clean = _structural_clean(df, pits, neutral)
     if drivers is not None:
         clean = clean[clean["driver"].isin(drivers)]
     return clean[clean["time"] <= SLOW_LIMIT * clean["time"].min()]
+
+
+def first_stint_laps(df: pd.DataFrame, pits: list[dict], neutral: set[int], driver: str) -> pd.DataFrame:
+    """Structurally clean laps of the driver's first stint only (no slow-lap cut)."""
+    clean = _structural_clean(df, pits, neutral)
+    return clean[(clean["driver"] == driver) & (clean["stint"] == 1)]
+
+
+def calibration_laps(
+    df: pd.DataFrame, pits: list[dict], neutral: set[int], train: set[str], driver: str
+) -> pd.DataFrame:
+    """A held-out driver's clean first-stint laps. The 107% reference comes from `train` drivers only."""
+    reference = _structural_clean(df, pits, neutral).pipe(lambda c: c[c["driver"].isin(train)])["time"].min()
+    laps = first_stint_laps(df, pits, neutral, driver)
+    return laps[laps["time"] <= SLOW_LIMIT * reference]
+
+
+def first_stint_offset(model: Model, laps: pd.DataFrame, how: str = "median") -> float:
+    """Pace offset of a driver relative to the fitted (offset-free) curves: median or mean residual."""
+    resid = [
+        t - model.lap_time(int(lap), c, int(age))
+        for t, lap, c, age in zip(laps["time"], laps["lap"], laps["compound"], laps["age"], strict=True)
+    ]
+    return float(np.median(resid) if how == "median" else np.mean(resid))
 
 
 def clean_laps(session_key: int, drivers: set[str] | None = None) -> pd.DataFrame:
