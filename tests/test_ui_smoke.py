@@ -31,7 +31,7 @@ def page():
 def pick_race(pg, text):
     value = pg.eval_on_selector("#race", "(s, t) => [...s.options].find(o => o.textContent.includes(t)).value", text)
     pg.select_option("#race", value)
-    pg.wait_for_function("t => document.querySelector('#map svg text').textContent.startsWith(t)", arg=text)
+    pg.wait_for_function("t => document.querySelector('#map .note').textContent.startsWith(t)", arg=text)
     pg.wait_for_selector("#lapchart svg circle")
 
 
@@ -58,3 +58,14 @@ def test_zandvoort_warns_and_optimizer_and_slider_work(page):
     page.eval_on_selector("#editor input[type=range]", "e => { e.value = +e.min + 3; e.dispatchEvent(new Event('input')); }")
     page.wait_for_function("b => document.querySelector('#results').innerText !== b", arg=before)
     assert page.errors == []
+
+
+def test_status_chips_are_on_top_and_full_notes_are_at_the_bottom(page):
+    pick_race(page, "Zandvoort")
+    chips = page.inner_text("#chips")
+    assert "Safety car/VSC" in chips and "Not part of the backtest" in chips
+    chips_y = page.eval_on_selector("#chips", "e => e.getBoundingClientRect().top + scrollY")
+    notes_y = page.eval_on_selector("#notes", "e => e.getBoundingClientRect().top + scrollY")
+    results_y = page.eval_on_selector("#results", "e => e.getBoundingClientRect().top + scrollY")
+    assert chips_y < results_y < notes_y
+    assert "Greyed out" in page.inner_text("#racenote")
