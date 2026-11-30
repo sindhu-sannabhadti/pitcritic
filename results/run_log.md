@@ -54,3 +54,18 @@ lap-1 omission accounts for the bias. It is not independent evidence of model sk
 - c2c2931 (the toml change) intentionally preceded the code implementing it, so the guard test was red at that
   commit until 910adc5. Disclosed here for bisecting.
 - 2026-11-30T06:09:45+00:00 code 55eeb8f config c2c2931 [v2, post-hoc, not pre-registered]: v2, post-hoc, not pre-registered: lap-1 penalty (training-only median); nothing else changed. See log entry above.
+
+### v2 outcome vs the prediction written beforehand (v2 is post-hoc and carries no verdict; v1 FAIL stands)
+Bias (median signed error), v1 -> v2: Suzuka -9.86 -> -3.60 (predicted about -3, range -2 to -4: inside); Monza -9.40 -> -2.92
+(predicted -2, range -1 to -3.5: inside); Shanghai -8.30 -> -2.54 (predicted -3.3, range -1.5 to -5: inside). About 63% to 69% of the
+v1 bias removed, close to the 70% estimate.
+Median of per-split median |err|: Suzuka 9.86 -> 4.76 (predicted 5.5, range 4.5-7: inside); Monza 9.40 -> 4.13 (predicted 6, range
+4.5-8: OUTSIDE, better than predicted); Shanghai 11.10 -> 8.15 (predicted 10, range 8-12: inside).
+Median of per-split worst |err|: Suzuka 17.72 -> 11.11 (predicted 14, range 11-18: inside); Monza 25.97 -> 20.15 (predicted 22, range
+19-25: inside); Shanghai 21.60 -> 19.51 (predicted 25, range 21-32: OUTSIDE, better than predicted).
+Seven of nine predicted ranges held; both misses were in the favourable direction. The written statement that Shanghai "would likely
+still fail the median" was WRONG: its v2 median is 8.15 s, below 9.558. Against the same thresholds, applied for information only, all
+three gated races would pass in v2. That does not change the verdict, which is v1's: the model change was chosen after seeing v1.
+Not fixed by the penalty, as expected: Monza #22 still -21.6 s; Shanghai seed 8 still 68.4 s median (degenerate fit untouched);
+drivers with positive v1 errors got worse (Shanghai #1 +28.7 -> +34.2, #31 +13.1 -> +17.8, #87 +13.1 -> +18.0; Suzuka #81 +1.8 -> +7.8).
+Interlagos (expected failure) -210.8 -> -203.5 s, against the 205 s prediction.
