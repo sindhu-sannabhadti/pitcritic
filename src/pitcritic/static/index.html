@@ -38,6 +38,11 @@
   .legend { display:flex; gap:14px; font-size:12px; color:var(--muted); margin-top:4px; flex-wrap:wrap; }
   .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:-1px; border:1px solid #374151; }
   .note { font-size:12.5px; color:var(--muted); margin:8px 0 0; }
+  .top { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .topmain { flex:1 1 420px; min-width:0; }
+  #map { width:230px; }
+  #map svg { height:150px; }
+  .banner.info { background:#e0e7ff; color:#1e3a8a; }
   .err { color:var(--bad-ink); font-size:13px; min-height:18px; }
 </style>
 </head>
@@ -51,15 +56,19 @@
     <div class="controls">
       <label>Race <select id="race"></select></label>
       <label>Driver <select id="driver"></select></label>
-      <label class="check"><input type="checkbox" id="lap1" checked> include lap-1 penalty (post-hoc, v2)</label>
+      <label class="check"><input type="checkbox" id="lap1"> add lap-1 penalty (post-hoc v2, not pre-registered)</label>
     </div>
-    <div id="banners"></div>
+    <div class="top">
+      <div class="topmain"><div id="banners"></div><div id="drivernote"></div></div>
+      <div id="map"></div>
+    </div>
   </section>
 
   <section>
     <h2>Real strategies <span class="muted" style="font-weight:400;color:var(--muted)">(click a row to pick that driver)</span></h2>
     <div id="stintchart"></div>
     <div class="legend" id="legend"></div>
+    <div class="legend"><span>&#8224; = not in the backtest population (untested for this driver)</span></div>
   </section>
 
   <section>
@@ -75,6 +84,7 @@
     <div id="lapchart"></div>
     <div class="legend">
       <span><i style="background:#fff"></i>hollow = lap 1, pit-related or safety-car lap (not used to fit)</span>
+      <span style="color:#b91c1c">&#9650; off the top of the chart (slower than the axis)</span>
       <span style="color:#1f2937">&#9473; your plan (model)</span>
       <span style="color:#2563eb">&#9548; optimizer (model)</span>
     </div>
@@ -83,15 +93,17 @@
   <section>
     <h2>Predicted race time</h2>
     <table id="results"></table>
+    <p class="note" id="modelnote"></p>
     <p class="note">Your plan and the optimizer assume fresh tyres at the start. The real strategy uses the driver's actual starting tyre age.
       The optimizer searches 1 to 4 stints (at most 3 stops), minimum stint 5 laps, at least two different dry compounds.
-      "Model vs official" is <b>in-sample</b>: the model is fitted on every driver's laps in this race, so it is not the held-out backtest.</p>
+      "vs official" is <b>in-sample</b>: the model is fitted on every driver's laps in this race, so it flatters the model. The held-out figures above the chart are the honest accuracy.</p>
   </section>
 
   <section>
     <h2>What this does and does not establish</h2>
     <p class="note" style="margin-top:0">The pre-registered held-out backtest (v1) <b>failed</b>: Suzuka passed, Monza missed the worst-driver cap (26.0 s vs 25 s), Shanghai missed the median (11.1 s vs 9.56 s).
-      The lap-1 penalty is a post-hoc fix (v2) that removes most of the systematic bias, so it is on by default here but is not part of the pre-registered result.
+      The lap-1 penalty is a post-hoc fix (v2) that removes most of the systematic bias; it is off by default here because it is not part of the pre-registered result.
+      It is one constant for the whole field, but real lap-1 loss grows with grid position (about +0.5 s per place), so it overshoots front-row drivers and undershoots back-row drivers.
       The model knows green-flag lap times only: it cannot see safety cars, VSC, rain, traffic or tyre-pressure and temperature effects.
       It can support compound and stop-count conclusions, not fine pit-lap advice (moving a stop by 5 laps usually changes the prediction by only 0.4 to 2 s).</p>
   </section>
@@ -117,6 +129,7 @@ function fmtTime(s) {
 function sign(x, d = 1) { return (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d) + " s"; }
 function stintText(strategy) { return strategy.map(([c, n]) => `${LETTER[c] || c[0]}${n}`).join(" "); }
 function lap1() { return $("lap1").checked ? 1 : 0; }
+function esc(t) { return String(t).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
 
 async function api(path) {
   const r = await fetch(path);
@@ -145,6 +158,23 @@ async function init() {
   await loadRace(+sel.value);
 }
 
+function backtestBanner() {
+  const b = R.backtest;
+  if (!b) return ["warn", "This race was not part of the backtest: there is no held-out accuracy figure for it."];
+  const f = x => x.toFixed(1);
+  let t;
+  if (b.gated) {
+    const pass = b.v1.passes_median && b.v1.passes_worst;
+    t = `<b>Pre-registered backtest (v1): ${esc(R.name)} ${pass ? "passed" : "failed"}.</b> Median held-out error ${f(b.v1.median)} s vs a ${f(b.limit_s)} s limit` +
+      ` (${b.v1.passes_median ? "ok" : "over"}); worst-driver ${f(b.v1.worst)} s vs a ${f(b.worst_cap_s)} s cap (${b.v1.passes_worst ? "ok" : "over"}).` +
+      ` <b>Overall gate across the three gated races: ${b.overall_v1_verdict}.</b>`;
+  } else {
+    t = `<b>Backtest (${esc(b.tier)}, v1):</b> median held-out error ${f(b.v1.median)} s (limit ${f(b.limit_s)} s), worst-driver ${f(b.v1.worst)} s. Not part of the gate.`;
+  }
+  if (b.v2) t += ` Post-hoc v2 (not pre-registered, chosen after seeing v1): median ${f(b.v2.median)} s, worst ${f(b.v2.worst)} s.`;
+  return [b.gated && !(b.v1.passes_median && b.v1.passes_worst) ? "bad" : "warn", t];
+}
+
 async function loadRace(key) {
   $("err").textContent = "";
   R = await api(`/api/race?key=${key}`);
@@ -153,26 +183,54 @@ async function loadRace(key) {
   for (const d of R.drivers) {
     const o = document.createElement("option");
     o.value = d.number;
-    o.textContent = `${d.acronym} #${d.number}` + (d.unsupported ? " (unavailable)" : "");
+    o.textContent = `${d.acronym} #${d.number}` + (d.unsupported ? " (unavailable)" : d.backtest && !d.backtest.in_backtest ? " †" : "");
     o.disabled = !!d.unsupported;
     sel.appendChild(o);
   }
   const banners = [];
   if (R.unreliable) banners.push(["bad", `Advice is unreliable for this race: ${R.neutral_laps.length} safety-car/VSC laps` + (R.wet ? " and wet running" : "") +
     `. The model only knows green-flag lap times, so predicted totals miss the official times by minutes. Treat the comparison as a demonstration of the model's limits.`]);
-  if (R.role) banners.push(["warn", `Backtest status: ${R.role}.`]);
+  banners.push(backtestBanner());
   const skipped = R.drivers.filter(d => d.unsupported).length;
   if (skipped) banners.push(["warn", `${skipped} driver(s) unavailable: they ran a compound with too few clean laps to fit a curve.`]);
   $("banners").innerHTML = banners.map(([k, t]) => `<div class="banner ${k}">${t}</div>`).join("");
-  const firstOk = R.drivers.find(d => !d.unsupported);
-  selectDriver(firstOk.number);
+  renderMap();
+  selectDriver(R.drivers.find(d => !d.unsupported).number);
+}
+
+function renderMap() {
+  const box = $("map"); box.innerHTML = "";
+  if (!R.track) return;
+  const xs = R.track.map(p => p[0]), ys = R.track.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const pad = 12, W = 230, H = 150, k = Math.min((W - 2 * pad) / (x1 - x0), (H - 2 * pad) / (y1 - y0));
+  const px = x => pad + (x - x0) * k + ((W - 2 * pad) - (x1 - x0) * k) / 2, py = y => H - pad - (y - y0) * k - ((H - 2 * pad) - (y1 - y0) * k) / 2;
+  const svg = el("svg", {viewBox: `0 0 ${W} ${H}`});
+  svg.appendChild(el("polyline", {points: R.track.map(p => `${px(p[0]).toFixed(1)},${py(p[1]).toFixed(1)}`).join(" "), fill: "none", stroke: "#374151", "stroke-width": 3, "stroke-linejoin": "round"}));
+  svg.appendChild(el("polyline", {points: R.track.map(p => `${px(p[0]).toFixed(1)},${py(p[1]).toFixed(1)}`).join(" "), fill: "none", stroke: "#e5e7eb", "stroke-width": 1}));
+  svg.appendChild(el("circle", {cx: px(R.track[0][0]), cy: py(R.track[0][1]), r: 4.5, fill: "#2563eb", stroke: "#fff", "stroke-width": 1.5}));
+  svg.appendChild(el("text", {x: 6, y: 12, class: "muted"}, `${R.name}, ${R.laps} laps`));
+  svg.appendChild(el("text", {x: 6, y: H - 4, class: "muted"}, "● start/finish (outline from one fast lap)"));
+  box.appendChild(svg);
 }
 
 function drv() { return R.drivers.find(d => d.number === driver); }
 
+function driverNote() {
+  const d = drv(), b = d.backtest, f = x => sign(x);
+  let html = "";
+  if (b === null) html = "";
+  else if (!b.in_backtest) html = `<div class="banner warn">&#8224; ${esc(d.acronym)} was <b>outside the backtest</b> (${esc(b.reason)}), so the model's accuracy for this driver is untested.</div>`;
+  else html = `<div class="banner info">Held-out backtest for ${esc(d.acronym)} (median over ${b.v1.n_splits} splits, predicted − official): v1 ${f(b.v1.median_signed)}` +
+    (b.v2 ? `, post-hoc v2 ${f(b.v2.median_signed)}` : "") + `. One driver's figure is noisy; the race-level numbers above are what was pre-registered.</div>`;
+  const used = d.start_ages.map((a, i) => a > 0 ? `stint ${i + 1} (age ${a})` : null).filter(Boolean);
+  if (used.length) html += `<div class="banner warn">The real strategy started ${used.join(", ")} on used tyres. Your plan and the optimizer assume fresh tyres, and "reset to real plan" copies stint lengths only, so your row can differ from the real row.</div>`;
+  $("drivernote").innerHTML = html;
+}
+
 function selectDriver(number) {
   driver = number; $("driver").value = number; optimum = null;
-  resetPlan();
+  driverNote(); resetPlan();
 }
 
 function resetPlan() {
@@ -211,22 +269,24 @@ function renderEditor() {
       const lo = (i === 0 ? 0 : pits[i - 1]) + 1, hi = (i + 1 < pits.length ? pits[i + 1] : R.laps) - 1;
       const range = document.createElement("input");
       range.type = "range"; range.min = lo; range.max = hi; range.value = pits[i];
-      const lab = document.createElement("div"); lab.className = "muted"; lab.style.color = "var(--muted)"; lab.textContent = `pit at end of lap ${pits[i]}`;
+      const lab = document.createElement("div"); lab.style.color = "var(--muted)"; lab.textContent = `pit at end of lap ${pits[i]}`;
       range.oninput = () => { pits[i] = +range.value; renderEditor(); simulateSoon(); };
       div.append(range, lab);
     }
     box.appendChild(div);
   });
 }
+
 function renderStintChart() {
-  const rowH = 20, left = 64, right = 150, W = 960, H = R.drivers.length * rowH + 22;
+  const rowH = 20, left = 70, right = 150, W = 960, H = R.drivers.length * rowH + 22;
   const scale = (W - left - right) / R.laps;
   const svg = el("svg", {viewBox: `0 0 ${W} ${H}`});
   R.drivers.forEach((d, i) => {
     const y = i * rowH + 4;
     const g = el("g", {class: "row"});
     g.appendChild(el("rect", {class: "hit", x: 0, y: y - 2, width: W, height: rowH, fill: d.number === driver ? "#dbeafe" : "transparent"}));
-    g.appendChild(el("text", {x: 6, y: y + 12, class: d.unsupported ? "muted" : ""}, `${i + 1}. ${d.acronym}`));
+    const outside = d.backtest && !d.backtest.in_backtest;
+    g.appendChild(el("text", {x: 6, y: y + 12, class: d.unsupported ? "muted" : ""}, `${i + 1}. ${d.acronym}${outside ? " †" : ""}`));
     let x = left;
     d.strategy.forEach(([c, n]) => {
       g.appendChild(el("rect", {x, y, width: n * scale - 1, height: rowH - 6, fill: COLORS[c] || "#ccc", stroke: "#374151", "stroke-width": .6}));
@@ -242,40 +302,47 @@ function renderStintChart() {
 }
 
 function renderLapChart() {
-  const W = 960, H = 340, L = 54, Rr = 12, T = 10, B = 30;
+  const W = 960, H = 340, L = 54, Rr = 12, T = 18, B = 30;
   const rows = drv().laps, clean = rows.filter(r => r[3] === 0).map(r => r[1]);
-  const lo = Math.min(...clean) - 1, hi = Math.max(...clean) + 6;
+  const lo = Math.floor(Math.min(...clean) - 0.5), span = Math.ceil(Math.max(...clean) + 5) - lo, step = Math.ceil(span / 6), hi = lo + step * 6;
   const x = lap => L + (lap - 0.5) / R.laps * (W - L - Rr), y = t => T + (1 - (Math.min(t, hi) - lo) / (hi - lo)) * (H - T - B);
   const svg = el("svg", {viewBox: `0 0 ${W} ${H}`});
-  for (let i = 0; i <= 5; i++) {
-    const t = lo + (hi - lo) * i / 5;
+  for (let i = 0; i <= 6; i++) {
+    const t = lo + step * i;
     svg.appendChild(el("line", {x1: L, x2: W - Rr, y1: y(t), y2: y(t), stroke: "#e5e7eb"}));
-    svg.appendChild(el("text", {x: L - 6, y: y(t) + 4, "text-anchor": "end", class: "muted"}, t.toFixed(1)));
+    svg.appendChild(el("text", {x: L - 6, y: y(t) + 4, "text-anchor": "end", class: "muted"}, String(t)));
   }
-  for (let lap = 0; lap <= R.laps; lap += 10) if (lap) svg.appendChild(el("text", {x: x(lap), y: H - 10, "text-anchor": "middle", class: "muted"}, String(lap)));
-  svg.appendChild(el("text", {x: 12, y: 14, class: "muted"}, "s"));
+  for (let lap = 10; lap <= R.laps; lap += 10) svg.appendChild(el("text", {x: x(lap), y: H - 10, "text-anchor": "middle", class: "muted"}, String(lap)));
+  svg.appendChild(el("text", {x: 12, y: 14, class: "muted"}, "lap time, s"));
+  svg.appendChild(el("text", {x: W - Rr, y: H - 10, "text-anchor": "end", class: "muted"}, "lap"));
   for (const lap of R.neutral_laps) svg.appendChild(el("rect", {x: x(lap) - 3, y: T, width: 6, height: H - T - B, fill: "#fde68a", opacity: .6}));
+  const tri = (cx, color) => svg.appendChild(el("path", {d: `M${cx - 4},${T - 2} L${cx + 4},${T - 2} L${cx},${T - 9} Z`, fill: color}));
   const line = (laps, color, dash) => {
-    const pts = laps.map(([lap, t]) => `${x(lap)},${y(t)}`).join(" ");
-    svg.appendChild(el("polyline", {points: pts, fill: "none", stroke: color, "stroke-width": 1.6, "stroke-dasharray": dash || "none"}));
+    svg.appendChild(el("polyline", {points: laps.map(([lap, t]) => `${x(lap)},${y(t)}`).join(" "), fill: "none", stroke: color, "stroke-width": 1.6, "stroke-dasharray": dash || "none"}));
+    for (const [lap, t] of laps) if (t > hi) tri(x(lap), color);
   };
   if (lastSim) line(lastSim.laps, "#1f2937");
   if (optimum) line(optimum.laps, "#2563eb", "5 3");
   for (const [lap, t, c, k] of rows) {
-    const clipped = t > hi;
-    svg.appendChild(el("circle", {cx: x(lap), cy: y(t), r: 3.2, fill: k === 0 ? (COLORS[c] || "#ccc") : "#fff", stroke: clipped ? "#b91c1c" : "#374151", "stroke-width": k === 0 ? .6 : 1.1}));
+    if (t > hi) { tri(x(lap), "#b91c1c"); continue; }
+    svg.appendChild(el("circle", {cx: x(lap), cy: y(t), r: 3.2, fill: k === 0 ? (COLORS[c] || "#ccc") : "#fff", stroke: "#374151", "stroke-width": k === 0 ? .6 : 1.1}));
   }
-  if (lastSim) for (const p of lastSim.pit_laps) svg.appendChild(el("line", {x1: x(p + .5), x2: x(p + .5), y1: T, y2: H - B, stroke: "#1f2937", "stroke-dasharray": "2 3"}));
+  const drawPits = (laps, color, dy) => laps.forEach(p => {
+    svg.appendChild(el("line", {x1: x(p + .5), x2: x(p + .5), y1: T, y2: H - B, stroke: color, "stroke-dasharray": "2 3"}));
+    svg.appendChild(el("text", {x: x(p + .5) + 4, y: T + dy, fill: color}, `pit: +${R.pit_loss.toFixed(1)} s added to total, not drawn`));
+  });
+  if (lastSim) drawPits(lastSim.pit_laps, "#1f2937", 12);
+  if (optimum) drawPits(optimum.pit_laps, "#2563eb", 26);
   $("lapchart").innerHTML = ""; $("lapchart").appendChild(svg);
 }
 
 function renderResults() {
-  const d = drv(), real = d.predicted_lap1 !== undefined ? (lap1() ? d.predicted_lap1 : d.predicted) : null;
-  const rows = [];
-  rows.push(["Real strategy", stintText(d.strategy), real, null]);
-  if (lastSim) rows.push(["Your plan", stintText(parsePlan(planString())), lastSim.total, real]);
-  if (optimum) rows.push(["Optimizer", stintText(optimum.plan), optimum.total, real]);
-  let html = `<tr><th>Strategy</th><th>Stints (S/M/H + laps)</th><th class="num">Model total</th><th class="num">vs real (model)</th><th class="num">vs official</th></tr>`;
+  const d = drv(), has = d.predicted !== undefined, real = has ? (lap1() ? d.predicted_lap1 : d.predicted) : null;
+  const used = d.start_ages.some(a => a > 0) ? " (used-tyre start)" : "";
+  const rows = [["Real strategy", stintText(d.strategy) + used, real, null]];
+  if (lastSim) rows.push(["Your plan", stintText(parsePlan(planString())) + " (fresh start)", lastSim.total, real]);
+  if (optimum) rows.push(["Optimizer", stintText(optimum.plan) + " (fresh start)", optimum.total, real]);
+  let html = `<tr><th>Strategy</th><th>Stints (S/M/H + laps)</th><th class="num">Model total</th><th class="num">vs real (model)</th><th class="num">vs official (in-sample)</th></tr>`;
   for (const [name, text, total, base] of rows) {
     html += `<tr><td>${name}</td><td>${text}</td><td class="num">${total === null ? "—" : fmtTime(total)}</td>` +
       `<td class="num">${base === null || total === null ? "—" : sign(total - base)}</td>` +
@@ -283,6 +350,7 @@ function renderResults() {
   }
   html += `<tr><td>Official result</td><td></td><td class="num">${fmtTime(d.official)}</td><td></td><td></td></tr>`;
   $("results").innerHTML = html;
+  $("modelnote").textContent = has ? `In-sample error for ${d.acronym}'s real strategy: without lap-1 penalty ${sign(d.predicted - d.official)}, with it ${sign(d.predicted_lap1 - d.official)}.` : "";
 }
 function parsePlan(s) { return s.split(",").map(p => { const [c, n] = p.split(":"); return [c, +n]; }); }
 
@@ -306,6 +374,7 @@ async function runOptimizer() {
   catch (e) { $("err").textContent = e.message; }
   $("opt").disabled = false; renderLapChart(); renderResults();
 }
+
 init().catch(e => { $("err").textContent = "Failed to load: " + e.message; });
 </script>
 </body>
