@@ -47,24 +47,42 @@ def _tidy(session_key: int) -> tuple[pd.DataFrame, list[dict], set[int]]:
     return df.dropna(subset=["time"]), openf1.load(session_key, "pit"), neutral
 
 
-def fit_race(session_key: int, drivers: set[str] | None = None) -> Fit:
-    """Fit on `drivers` only (default: all), so the held-out drivers can be predicted fairly."""
-    df, pits, neutral = _tidy(session_key)
-    in_laps = {(str(p["driver_number"]), p["lap_number"]) for p in pits}
-    out_laps = {(d, lap + 1) for d, lap in in_laps}
-    mark = [(d, lap) for d, lap in zip(df["driver"], df["lap"], strict=True)]
-    pit_related = np.array([m in in_laps or m in out_laps for m in mark])
+def _pit_laps(pits: list[dict]) -> set[tuple[str, int]]:
+    return {(str(p["driver_number"]), p["lap_number"]) for p in pits}
 
+
+def _clean_laps(df: pd.DataFrame, pits: list[dict], neutral: set[int], drivers: set[str] | None) -> pd.DataFrame:
+    """Clean laps of `drivers` (default all). The slow-lap reference uses only those drivers' laps."""
+    in_laps = _pit_laps(pits)
+    out_laps = {(d, lap + 1) for d, lap in in_laps}
+    pit_related = np.array([m in in_laps or m in out_laps for m in zip(df["driver"], df["lap"], strict=True)])
     ok = (
         (df["lap"] > 1) & ~pit_related & ~df["is_pit_out_lap"].fillna(False).astype(bool)
         & ~df["lap"].isin(neutral) & df["compound"].isin(DRY)
     )
     clean = df[ok]
-    clean = clean[clean["time"] <= SLOW_LIMIT * clean["time"].min()]
     if drivers is not None:
         clean = clean[clean["driver"].isin(drivers)]
+    return clean[clean["time"] <= SLOW_LIMIT * clean["time"].min()]
+
+
+def clean_laps(session_key: int, drivers: set[str] | None = None) -> pd.DataFrame:
+    df, pits, neutral = _tidy(session_key)
+    return _clean_laps(df, pits, neutral, drivers)
+
+
+def fitted_compounds(clean: pd.DataFrame) -> list[str]:
+    """Compounds with enough clean laps to get their own degradation curve."""
     counts = clean["compound"].value_counts()
-    comps = [c for c in DRY if counts.get(c, 0) >= MIN_COMPOUND_LAPS]
+    return [c for c in DRY if counts.get(c, 0) >= MIN_COMPOUND_LAPS]
+
+
+def fit_race(session_key: int, drivers: set[str] | None = None) -> Fit:
+    """Fit on `drivers` only (default: all), so the held-out drivers can be predicted fairly."""
+    df, pits, neutral = _tidy(session_key)
+    in_laps = _pit_laps(pits)
+    clean = _clean_laps(df, pits, neutral, drivers)
+    comps = fitted_compounds(clean)
     clean = clean[clean["compound"].isin(comps)]
     drv = sorted(clean["driver"].unique())
 
