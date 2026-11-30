@@ -40,10 +40,18 @@
   .note { font-size:12.5px; color:var(--muted); margin:8px 0 0; }
   .howto { margin:8px 0 0; padding-left:20px; font-size:13.5px; }
   .howto li { margin:5px 0; }
+  #chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .chip { font-size:13px; padding:4px 10px; border-radius:999px; background:#e5e7eb; color:var(--ink); }
+  .chip.warn { background:var(--warn-bg); color:var(--warn-ink); }
+  .chip.bad { background:var(--bad-bg); color:var(--bad-ink); }
+  .chip.info { background:#e0e7ff; color:#1e3a8a; }
+  .chip a { color:inherit; }
+  #banners .banner:first-child, #drivernote .banner:first-child { margin-top:0; }
   .top { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
   .topmain { flex:1 1 420px; min-width:0; }
   #map { width:230px; }
   #map svg { height:150px; }
+  #map .note { margin-top:2px; }
   .banner.info { background:#e0e7ff; color:#1e3a8a; }
   .err { color:var(--bad-ink); font-size:13px; min-height:18px; }
 </style>
@@ -55,8 +63,8 @@
 </header>
 <main>
   <section>
-    <details open>
-      <summary style="cursor:pointer"><b>How to read this page</b> (click to hide)</summary>
+    <details>
+      <summary style="cursor:pointer"><b>How to read this page</b> (click to open)</summary>
       <ul class="howto">
         <li><b>What it is.</b> A simple model of tyre wear, learned from the real lap times of one 2025 race. Pick a race and a driver, drag the pit-stop sliders or change tyres, and the page predicts the race time. "Run optimizer" tries every legal pit plan and shows the fastest one under the same model.</li>
         <li><b>"vs official" (in-sample).</b> How far the model's prediction for the driver's real strategy is from the official result. This is <i>not</i> a fair accuracy test: the model was fitted on these same laps, so it flatters itself.</li>
@@ -76,9 +84,8 @@
       <label class="check"><input type="checkbox" id="lap1"> add lap-1 penalty (post-hoc v2, not pre-registered)</label>
       <label class="check" id="sclabel" style="display:none"><input type="checkbox" id="sc" checked> add estimated safety-car/VSC time back (post-hoc, not backtested)</label>
     </div>
-    <div class="note" id="racenote"></div>
     <div class="top">
-      <div class="topmain"><div id="banners"></div><div id="drivernote"></div></div>
+      <div class="topmain"><div id="chips"></div></div>
       <div id="map"></div>
     </div>
   </section>
@@ -118,7 +125,14 @@
     <div id="optwarn"></div>
     <p class="note">Your plan and the optimizer assume fresh tyres at the start. The real strategy uses the driver's actual starting tyre age.
       The optimizer searches 1 to 4 stints (at most 3 stops), minimum stint 5 laps, at least two different dry compounds.
-      "vs official" is <b>in-sample</b>: the model is fitted on every driver's laps in this race, so it flatters the model. The held-out figures above the chart are the honest accuracy.</p>
+      "vs official" is <b>in-sample</b>: the model is fitted on every driver's laps in this race, so it flatters the model. The held-out backtest figures (status chips at the top, details in the notes at the bottom) are the honest accuracy.</p>
+  </section>
+
+  <section id="notes">
+    <h2>Notes about this race and driver</h2>
+    <div id="banners"></div>
+    <div id="drivernote"></div>
+    <div class="note" id="racenote"></div>
   </section>
 
   <section>
@@ -177,7 +191,7 @@ async function init() {
   sel.onchange = () => loadRace(+sel.value).catch(e => { $("err").textContent = "Could not load this race: " + e.message; });
   $("driver").onchange = () => selectDriver($("driver").value);
   $("lap1").onchange = () => { optimum = null; renderAll(); };
-  $("sc").onchange = () => renderResults();
+  $("sc").onchange = () => { renderResults(); renderChips(); };
   $("addstop").onclick = addStop; $("removestop").onclick = removeStop;
   $("reset").onclick = resetPlan; $("opt").onclick = runOptimizer;
   $("legend").innerHTML = Object.keys(COLORS).map(c => `<span><i style="background:${COLORS[c]}"></i>${c.toLowerCase()}</span>`).join("");
@@ -229,15 +243,16 @@ function renderMap() {
   if (!R.track) return;
   const xs = R.track.map(p => p[0]), ys = R.track.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const pad = 12, W = 230, H = 150, k = Math.min((W - 2 * pad) / (x1 - x0), (H - 2 * pad) / (y1 - y0));
+  const pad = 14, W = 230, H = 150, k = Math.min((W - 2 * pad) / (x1 - x0), (H - 2 * pad) / (y1 - y0));
   const px = x => pad + (x - x0) * k + ((W - 2 * pad) - (x1 - x0) * k) / 2, py = y => H - pad - (y - y0) * k - ((H - 2 * pad) - (y1 - y0) * k) / 2;
   const svg = el("svg", {viewBox: `0 0 ${W} ${H}`});
   svg.appendChild(el("polyline", {points: R.track.map(p => `${px(p[0]).toFixed(1)},${py(p[1]).toFixed(1)}`).join(" "), fill: "none", stroke: "#374151", "stroke-width": 3, "stroke-linejoin": "round"}));
   svg.appendChild(el("polyline", {points: R.track.map(p => `${px(p[0]).toFixed(1)},${py(p[1]).toFixed(1)}`).join(" "), fill: "none", stroke: "#e5e7eb", "stroke-width": 1}));
   svg.appendChild(el("circle", {cx: px(R.track[0][0]), cy: py(R.track[0][1]), r: 4.5, fill: "#2563eb", stroke: "#fff", "stroke-width": 1.5}));
-  svg.appendChild(el("text", {x: 6, y: 12, class: "muted"}, `${R.name}, ${R.laps} laps`));
-  svg.appendChild(el("text", {x: 6, y: H - 4, class: "muted"}, "● start/finish line"));
   box.appendChild(svg);
+  const cap = document.createElement("div"); cap.className = "note"; cap.style.marginTop = "2px";
+  cap.innerHTML = `${esc(R.name)}, ${R.laps} laps &middot; <span style="color:#2563eb">&#9679;</span> start/finish line`;
+  box.appendChild(cap);
 }
 
 function drv() { return R.drivers.find(d => d.number === driver); }
@@ -254,9 +269,24 @@ function driverNote() {
   $("drivernote").innerHTML = html;
 }
 
+function renderChips() {
+  const chips = [], d = drv(), b = R.backtest;
+  if (!b) chips.push(["", "Not part of the backtest"]);
+  else if (b.gated) {
+    const pass = b.v1.passes_median && b.v1.passes_worst;
+    chips.push([pass ? "warn" : "bad", `Backtest: ${R.name} ${pass ? "passed" : "failed"} (${b.v1.median.toFixed(1)} s vs ${b.limit_s.toFixed(1)} s) · overall verdict ${b.overall_v1_verdict}`]);
+  } else chips.push(["", `Backtest: reported only (${b.v1.median.toFixed(1)} s typical error)`]);
+  if (R.wet) chips.push(["bad", "Wet running: predictions not meaningful"]);
+  if (R.neutral_laps.length) chips.push(["warn", `Safety car/VSC: ${R.neutral_laps.length} laps, ${scAdj() ? "+" + R.neutral_cost.toFixed(0) + " s added back" : "raw model shown"}`]);
+  if (d.backtest && !d.backtest.in_backtest) chips.push(["warn", `† ${d.acronym} was outside the backtest`]);
+  else if (d.backtest) chips.push(["info", `${d.acronym} held-out error: ${sign(d.backtest.v1.median_signed)} (v1)`]);
+  if (d.start_ages.some(a => a > 0)) chips.push(["warn", "Real plan started on used tyres"]);
+  $("chips").innerHTML = chips.map(([k, t]) => `<span class="chip ${k}">${esc(t)}</span>`).join("") + `<span class="chip"><a href="#notes">details below ↓</a></span>`;
+}
+
 function selectDriver(number) {
   driver = number; $("driver").value = number; optimum = null;
-  driverNote(); resetPlan();
+  driverNote(); renderChips(); resetPlan();
 }
 
 function resetPlan() {
@@ -328,7 +358,7 @@ function renderStintChart() {
 }
 
 function renderLapChart() {
-  const W = 960, H = 340, L = 54, Rr = 12, T = 18, B = 30;
+  const W = 960, H = 350, L = 54, Rr = 12, T = 34, B = 30;
   const rows = drv().laps, clean = rows.filter(r => r[3] === 0).map(r => r[1]);
   const lo = Math.floor(Math.min(...clean) - 0.5), span = Math.ceil(Math.max(...clean) + 5) - lo, step = Math.ceil(span / 6), hi = lo + step * 6;
   const x = lap => L + (lap - 0.5) / R.laps * (W - L - Rr), y = t => T + (1 - (Math.min(t, hi) - lo) / (hi - lo)) * (H - T - B);
@@ -339,7 +369,7 @@ function renderLapChart() {
     svg.appendChild(el("text", {x: L - 6, y: y(t) + 4, "text-anchor": "end", class: "muted"}, String(t)));
   }
   for (let lap = 10; lap <= R.laps; lap += 10) svg.appendChild(el("text", {x: x(lap), y: H - 10, "text-anchor": "middle", class: "muted"}, String(lap)));
-  svg.appendChild(el("text", {x: L, y: 10, class: "muted"}, "lap time, seconds"));
+  svg.appendChild(el("text", {x: L, y: 12, class: "muted"}, "lap time, seconds"));
   svg.appendChild(el("text", {x: W - Rr, y: H - 10, "text-anchor": "end", class: "muted"}, "lap"));
   for (const lap of R.neutral_laps) svg.appendChild(el("rect", {x: x(lap) - 3, y: T, width: 6, height: H - T - B, fill: "#fde68a", opacity: .6}));
   const tri = (cx, color) => svg.appendChild(el("path", {d: `M${cx - 4},${T - 2} L${cx + 4},${T - 2} L${cx},${T - 9} Z`, fill: color}));
