@@ -39,4 +39,4 @@ def test_gated_scope_matches_pre_registration():
 
 def test_measurement_commit_is_an_ancestor_of_head():
     sha = CONFIG["provenance"]["gaps_measured_at_commit"]
-    assert subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"]).returncode == 0
+    assert subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], check=False).returncode == 0
