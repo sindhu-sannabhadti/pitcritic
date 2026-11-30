@@ -11,7 +11,7 @@ def test_simulate_race_applies_no_legal_rules():
     strategy = (("MEDIUM", 4), ("MEDIUM", 20), ("MEDIUM", 4), ("MEDIUM", 20))
     assert not is_legal(strategy, 48, Rules())
     expected, lap = 3 * 22.0, 0
-    for compound, n in strategy:
+    for _, n in strategy:
         for age in range(1, n + 1):
             lap += 1
             expected += 90.0 + 0.1 * age - 0.05 * lap
