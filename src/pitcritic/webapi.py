@@ -6,7 +6,9 @@ in-sample. They are not the held-out backtest (see results/).
 
 import json
 import math
+import statistics
 import tomllib
+from collections import defaultdict
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
@@ -89,6 +91,24 @@ def _rules(r: "RaceData") -> Rules:
                  require_two_compounds=RULES["require_two_compounds"])
 
 
+def neutral_time_cost(key: int, n_laps: int, sc: set[int], vsc: set[int]) -> float:
+    """Seconds every driver loses over safety-car/VSC laps (and the restart lap) vs a typical green lap.
+
+    The field-median lap time minus the median green lap, summed over those laps. The green-flag model
+    cannot see this time. It ignores that stops are cheaper under a safety car.
+    """
+    flagged = {k for k in (sc | vsc) | {lap + 1 for lap in sc | vsc} if k <= n_laps}
+    if not flagged:
+        return 0.0
+    by_lap = defaultdict(list)
+    for lap in openf1.load(key, "laps"):
+        if lap["lap_duration"]:
+            by_lap[lap["lap_number"]].append(lap["lap_duration"])
+    med = {k: statistics.median(v) for k, v in by_lap.items() if len(v) >= 8 and 1 < k <= n_laps}
+    typical = statistics.median(v for k, v in med.items() if k not in flagged)
+    return float(sum(med[k] - typical for k in flagged if k in med))
+
+
 @dataclass
 class RaceData:
     key: int
@@ -104,6 +124,7 @@ class RaceData:
     penalty: float
     drivers: dict[str, dict]
     lap_rows: dict[str, list]
+    neutral_cost: float
 
 
 def _sessions() -> dict[int, dict]:
@@ -127,7 +148,7 @@ def races_summary() -> list[dict]:
         else:
             frac = len(sc | vsc) / laps
             if frac > NEUTRAL_UNRELIABLE:
-                item["notes"].append(f"{len(sc | vsc)} safety-car/VSC laps: advice unreliable")
+                item["notes"].append(f"{len(sc | vsc)} safety-car/VSC laps (time added back; pit advice indicative only)")
             if any(x["compound"] in WET for x in openf1.load(sk, "stints")):
                 item["notes"].append("wet running: advice unreliable")
             if reds:
@@ -176,7 +197,8 @@ def race(key: int) -> RaceData:
     drivers = {d: {"acronym": info.get(d, {}).get("name_acronym", d), "team": info.get(d, {}).get("team_name", "")}
                for d in official}
     return RaceData(key, sess["circuit_short_name"], laps, sc, vsc, any(x["compound"] in WET for x in openf1.load(key, "stints")),
-                    official, strategies, ages, fit, penalty, drivers, lap_rows)
+                    official, strategies, ages, fit, penalty, drivers, lap_rows,
+                    neutral_time_cost(key, laps, sc, vsc))
 
 
 def _model_for(r: RaceData, driver: str, lap1: bool) -> Model:
@@ -237,7 +259,7 @@ def race_detail(key: int) -> dict:
     frac = len(r.sc | r.vsc) / r.laps
     return {
         "key": key, "name": r.name, "laps": r.laps, "compounds": list(m.base), "pit_loss": m.pit_loss,
-        "lap1_penalty": r.penalty, "neutral_laps": sorted(r.sc | r.vsc), "wet": r.wet,
+        "lap1_penalty": r.penalty, "neutral_laps": sorted(r.sc | r.vsc), "neutral_cost": r.neutral_cost, "wet": r.wet,
         "unreliable": frac > NEUTRAL_UNRELIABLE or r.wet, "role": ROLE_LABEL.get(ROLE.get(TOML_NAME.get(key, ""), ""), ""),
         "rules": RULES, "base": m.base, "deg": m.deg, "drivers": drivers,
         "backtest": backtest_info(TOML_NAME.get(key, "")), "track": track(key),
