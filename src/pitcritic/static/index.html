@@ -38,6 +38,8 @@
   .legend { display:flex; gap:14px; font-size:12px; color:var(--muted); margin-top:4px; flex-wrap:wrap; }
   .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:-1px; border:1px solid #374151; }
   .note { font-size:12.5px; color:var(--muted); margin:8px 0 0; }
+  .howto { margin:8px 0 0; padding-left:20px; font-size:13.5px; }
+  .howto li { margin:5px 0; }
   .top { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
   .topmain { flex:1 1 420px; min-width:0; }
   #map { width:230px; }
@@ -53,11 +55,27 @@
 </header>
 <main>
   <section>
+    <details open>
+      <summary style="cursor:pointer"><b>How to read this page</b> (click to hide)</summary>
+      <ul class="howto">
+        <li><b>What it is.</b> A simple model of tyre wear, learned from the real lap times of one 2025 race. Pick a race and a driver, drag the pit-stop sliders or change tyres, and the page predicts the race time. "Run optimizer" tries every legal pit plan and shows the fastest one under the same model.</li>
+        <li><b>"vs official" (in-sample).</b> How far the model's prediction for the driver's real strategy is from the official result. This is <i>not</i> a fair accuracy test: the model was fitted on these same laps, so it flatters itself.</li>
+        <li><b>The backtest.</b> The fair accuracy test. Hide half the drivers, fit the model on the other half, predict the hidden drivers' race times from their real strategies, and compare with the official times. Repeat 20 times with different random splits. The pass/fail limits (for example "median error at most 10 s") were written down <i>before</i> running it. Overall it <b>failed</b>, so read predictions as rough: fine for comparing tyre and stop-count choices, not for picking the exact lap to pit.</li>
+        <li><b>"Counts toward the backtest verdict" vs "reported only".</b> Three clean dry races with no safety car (Suzuka, Monza, Shanghai) counted toward the pass/fail decision. Others were run and reported but did not count.</li>
+        <li><b>Greyed-out races.</b> They can't be used: the data source lists their tyre stints differently from their pit stops, or the model could not be fitted. They are listed under the race picker.</li>
+        <li><b>"Advice unreliable".</b> The race had a safety car, virtual safety car or rain. Cars run slowly then and the model cannot see it, so its predictions miss by minutes. They are left in on purpose, to show where the model breaks.</li>
+        <li><b>&#8224; and "unavailable" drivers.</b> &#8224; means the driver was not in the backtest (they ran soft tyres with too few clean laps to model, or had a time penalty), so accuracy for them is untested. "Unavailable" means that driver cannot be simulated at all, for the same tyre reason.</li>
+        <li><b>Lap-1 penalty.</b> A standing start makes lap 1 about 6 to 7 s slower than a normal lap. The original (pre-registered) model ignored that and predicted races about 9 s too fast. The checkbox adds a correction that was chosen <i>after</i> the backtest failed, so it is not part of the pre-registered result.</li>
+      </ul>
+    </details>
+  </section>
+  <section>
     <div class="controls">
       <label>Race <select id="race"></select></label>
       <label>Driver <select id="driver"></select></label>
       <label class="check"><input type="checkbox" id="lap1"> add lap-1 penalty (post-hoc v2, not pre-registered)</label>
     </div>
+    <div class="note" id="racenote"></div>
     <div class="top">
       <div class="topmain"><div id="banners"></div><div id="drivernote"></div></div>
       <div id="map"></div>
@@ -84,6 +102,8 @@
     <div id="lapchart"></div>
     <div class="legend">
       <span><i style="background:#fff"></i>hollow = lap 1, pit-related or safety-car lap (not used to fit)</span>
+      <span>dotted vertical line = pit stop; its time loss (about <span id="pitloss"></span> s) is added to the total but not drawn on the lap-time line</span>
+      <span style="background:#fde68a;padding:0 4px">yellow band = safety-car / VSC lap</span>
       <span style="color:#b91c1c">&#9650; off the top of the chart (slower than the axis)</span>
       <span style="color:#1f2937">&#9473; your plan (model)</span>
       <span style="color:#2563eb">&#9548; optimizer (model)</span>
@@ -94,6 +114,7 @@
     <h2>Predicted race time</h2>
     <table id="results"></table>
     <p class="note" id="modelnote"></p>
+    <div id="optwarn"></div>
     <p class="note">Your plan and the optimizer assume fresh tyres at the start. The real strategy uses the driver's actual starting tyre age.
       The optimizer searches 1 to 4 stints (at most 3 stops), minimum stint 5 laps, at least two different dry compounds.
       "vs official" is <b>in-sample</b>: the model is fitted on every driver's laps in this race, so it flatters the model. The held-out figures above the chart are the honest accuracy.</p>
@@ -147,9 +168,11 @@ async function init() {
     o.textContent = `R${r.round} ${r.name}` + (r.notes.length ? ` — ${r.notes.join("; ")}` : "");
     sel.appendChild(o);
   }
+  const bad = races.filter(r => !r.usable);
+  $("racenote").innerHTML = bad.length ? `<b>Greyed out in the race list (cannot be used):</b> ` + bad.map(r => `${esc(r.name)} (${esc(r.notes[0].replace("unavailable: ", ""))})`).join("; ") + "." : "";
   const first = races.find(r => r.name === "Suzuka") || races.find(r => r.usable);
   sel.value = first.key;
-  sel.onchange = () => loadRace(+sel.value);
+  sel.onchange = () => loadRace(+sel.value).catch(e => { $("err").textContent = "Could not load this race: " + e.message; });
   $("driver").onchange = () => selectDriver($("driver").value);
   $("lap1").onchange = () => { optimum = null; renderAll(); };
   $("addstop").onclick = addStop; $("removestop").onclick = removeStop;
@@ -160,18 +183,17 @@ async function init() {
 
 function backtestBanner() {
   const b = R.backtest;
-  if (!b) return ["warn", "This race was not part of the backtest: there is no held-out accuracy figure for it."];
+  if (!b) return ["warn", "This race was not part of the backtest, so there is no honest accuracy figure for it."];
   const f = x => x.toFixed(1);
   let t;
   if (b.gated) {
     const pass = b.v1.passes_median && b.v1.passes_worst;
-    t = `<b>Pre-registered backtest (v1): ${esc(R.name)} ${pass ? "passed" : "failed"}.</b> Median held-out error ${f(b.v1.median)} s vs a ${f(b.limit_s)} s limit` +
-      ` (${b.v1.passes_median ? "ok" : "over"}); worst-driver ${f(b.v1.worst)} s vs a ${f(b.worst_cap_s)} s cap (${b.v1.passes_worst ? "ok" : "over"}).` +
-      ` <b>Overall gate across the three gated races: ${b.overall_v1_verdict}.</b>`;
+    t = `<b>Backtest on drivers the model never saw (pre-registered, v1): ${esc(R.name)} ${pass ? "passed" : "failed"}.</b> Typical (median) error ${f(b.v1.median)} s against a ${f(b.limit_s)} s limit set in advance (${b.v1.passes_median ? "ok" : "over"}); worst driver ${f(b.v1.worst)} s against a ${f(b.worst_cap_s)} s cap (${b.v1.passes_worst ? "ok" : "over"}).` +
+      ` <b>Overall verdict across the three races that counted: ${b.overall_v1_verdict}.</b>`;
   } else {
-    t = `<b>Backtest (${esc(b.tier)}, v1):</b> median held-out error ${f(b.v1.median)} s (limit ${f(b.limit_s)} s), worst-driver ${f(b.v1.worst)} s. Not part of the gate.`;
+    t = `<b>Backtest (${esc(b.tier)}):</b> typical error on unseen drivers ${f(b.v1.median)} s (a ${f(b.limit_s)} s limit would apply), worst driver ${f(b.v1.worst)} s. This race did not count toward the verdict.`;
   }
-  if (b.v2) t += ` Post-hoc v2 (not pre-registered, chosen after seeing v1): median ${f(b.v2.median)} s, worst ${f(b.v2.worst)} s.`;
+  if (b.v2) t += ` With the lap-1 fix added afterwards (v2, not pre-registered): ${f(b.v2.median)} s typical, ${f(b.v2.worst)} s worst.`;
   return [b.gated && !(b.v1.passes_median && b.v1.passes_worst) ? "bad" : "warn", t];
 }
 
@@ -210,7 +232,7 @@ function renderMap() {
   svg.appendChild(el("polyline", {points: R.track.map(p => `${px(p[0]).toFixed(1)},${py(p[1]).toFixed(1)}`).join(" "), fill: "none", stroke: "#e5e7eb", "stroke-width": 1}));
   svg.appendChild(el("circle", {cx: px(R.track[0][0]), cy: py(R.track[0][1]), r: 4.5, fill: "#2563eb", stroke: "#fff", "stroke-width": 1.5}));
   svg.appendChild(el("text", {x: 6, y: 12, class: "muted"}, `${R.name}, ${R.laps} laps`));
-  svg.appendChild(el("text", {x: 6, y: H - 4, class: "muted"}, "● start/finish (outline from one fast lap)"));
+  svg.appendChild(el("text", {x: 6, y: H - 4, class: "muted"}, "● start/finish line"));
   box.appendChild(svg);
 }
 
@@ -313,7 +335,7 @@ function renderLapChart() {
     svg.appendChild(el("text", {x: L - 6, y: y(t) + 4, "text-anchor": "end", class: "muted"}, String(t)));
   }
   for (let lap = 10; lap <= R.laps; lap += 10) svg.appendChild(el("text", {x: x(lap), y: H - 10, "text-anchor": "middle", class: "muted"}, String(lap)));
-  svg.appendChild(el("text", {x: 12, y: 14, class: "muted"}, "lap time, s"));
+  svg.appendChild(el("text", {x: L, y: 10, class: "muted"}, "lap time, seconds"));
   svg.appendChild(el("text", {x: W - Rr, y: H - 10, "text-anchor": "end", class: "muted"}, "lap"));
   for (const lap of R.neutral_laps) svg.appendChild(el("rect", {x: x(lap) - 3, y: T, width: 6, height: H - T - B, fill: "#fde68a", opacity: .6}));
   const tri = (cx, color) => svg.appendChild(el("path", {d: `M${cx - 4},${T - 2} L${cx + 4},${T - 2} L${cx},${T - 9} Z`, fill: color}));
@@ -329,14 +351,23 @@ function renderLapChart() {
   }
   const drawPits = (laps, color, dy) => laps.forEach(p => {
     svg.appendChild(el("line", {x1: x(p + .5), x2: x(p + .5), y1: T, y2: H - B, stroke: color, "stroke-dasharray": "2 3"}));
-    svg.appendChild(el("text", {x: x(p + .5) + 4, y: T + dy, fill: color}, `pit: +${R.pit_loss.toFixed(1)} s added to total, not drawn`));
+    svg.appendChild(el("text", {x: x(p + .5) + 4, y: T + dy, fill: color}, `pit (lap ${p})`));
   });
   if (lastSim) drawPits(lastSim.pit_laps, "#1f2937", 12);
   if (optimum) drawPits(optimum.pit_laps, "#2563eb", 26);
   $("lapchart").innerHTML = ""; $("lapchart").appendChild(svg);
 }
 
+function renderWarnings() {
+  const items = [];
+  if (lastSim && lastSim.warnings.length) items.push(["Your plan", lastSim.warnings]);
+  if (optimum && optimum.warnings.length) items.push(["Optimizer", optimum.warnings]);
+  $("optwarn").innerHTML = items.map(([who, ws]) => `<div class="banner warn"><b>Caution, ${who}:</b> ${ws.map(esc).join("; ")}. Treat this plan as unreliable.</div>`).join("");
+}
+
 function renderResults() {
+  renderWarnings();
+  $("pitloss").textContent = R.pit_loss.toFixed(1);
   const d = drv(), has = d.predicted !== undefined, real = has ? (lap1() ? d.predicted_lap1 : d.predicted) : null;
   const used = d.start_ages.some(a => a > 0) ? " (used-tyre start)" : "";
   const rows = [["Real strategy", stintText(d.strategy) + used, real, null]];
