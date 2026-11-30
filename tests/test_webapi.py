@@ -18,7 +18,7 @@ def test_races_flag_unusable_and_unreliable_races():
     races = {r["name"]: r for r in webapi.races_summary()}
     assert len(races) == 24
     assert not races["Montreal"]["usable"] and not races["Miami"]["usable"]
-    assert races["Suzuka"]["usable"] and any("gated" in n for n in races["Suzuka"]["notes"])
+    assert races["Suzuka"]["usable"] and any("counts toward" in n for n in races["Suzuka"]["notes"])
     assert any("unreliable" in n for n in races["Zandvoort"]["notes"])
 
 
@@ -107,7 +107,7 @@ def test_backtest_banner_numbers_come_from_the_committed_results():
     assert not sha["v1"]["passes_median"] and sha["limit_s"] == pytest.approx(9.558)
     assert suz["v2"]["median"] < suz["v1"]["median"]
     assert webapi.backtest_info("Zandvoort") is None
-    assert webapi.backtest_info("Interlagos")["tier"] == "backtest: expected failure"
+    assert webapi.backtest_info("Interlagos")["tier"] == "backtest: expected to fail (safety cars)"
 
 
 def test_drivers_outside_the_backtest_population_are_marked_with_a_reason():
@@ -125,3 +125,31 @@ def test_every_usable_race_has_a_cached_track_outline():
         if r["usable"]:
             pts = webapi.track(r["key"])
             assert pts and 200 < len(pts) < 500 and all(len(p) == 2 for p in pts)
+
+
+def test_every_race_the_ui_offers_returns_finite_numbers():
+    import math
+
+    for r in webapi.races_summary():
+        if r["usable"]:
+            d = webapi.race_detail(r["key"])
+            assert math.isfinite(d["pit_loss"]) and math.isfinite(d["lap1_penalty"])
+            json.dumps(d, allow_nan=False)
+
+
+def test_any_neutralised_lap_marks_advice_unreliable():
+    races = {r["name"]: r for r in webapi.races_summary()}
+    for name in ("Sakhir", "Mexico City", "Austin"):
+        assert any("unreliable" in n for n in races[name]["notes"]), name
+    assert not any("unreliable" in n for n in races["Suzuka"]["notes"])
+    assert not races["Silverstone"]["usable"]
+
+
+def test_optimizer_extrapolation_is_flagged():
+    spielberg = 9955
+    driver = next(d["number"] for d in webapi.race_detail(spielberg)["drivers"] if not d["unsupported"])
+    out = webapi.optimize(spielberg, driver, lap1=False)
+    longest = max(n for _, n in out["plan"])
+    assert longest > 40 and any("extrapolating" in w for w in out["warnings"])
+    assert webapi.simulate(SUZUKA, "1", "MEDIUM:21,HARD:32")["warnings"] == []
+    assert any("extrapolating" in w for w in webapi.simulate(SUZUKA, "1", "MEDIUM:5,HARD:48")["warnings"])
