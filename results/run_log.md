@@ -69,3 +69,12 @@ three gated races would pass in v2. That does not change the verdict, which is v
 Not fixed by the penalty, as expected: Monza #22 still -21.6 s; Shanghai seed 8 still 68.4 s median (degenerate fit untouched);
 drivers with positive v1 errors got worse (Shanghai #1 +28.7 -> +34.2, #31 +13.1 -> +17.8, #87 +13.1 -> +18.0; Suzuka #81 +1.8 -> +7.8).
 Interlagos (expected failure) -210.8 -> -203.5 s, against the 205 s prediction.
+
+## UI-only, post-hoc, not pre-registered: safety-car/VSC time added back (no backtest, no verdict change)
+Added after the browser review. For races with neutralised laps the UI can add the field-median extra lap time over those laps
+(and the restart lap) to every predicted total (webapi.neutral_time_cost). It is on by default for those races and can be unticked.
+It is a display correction only: it does not touch the fit, the optimizer, the backtest, the toml or results/backtest*.json, and it
+was not held-out tested. It ignores that pit stops are cheaper under a safety car. In-sample median |predicted - official| across
+drivers (lap-1 penalty on), raw -> corrected: Zandvoort 409 -> 28 s, Interlagos 202 -> 5 s, Jeddah 141 -> 1.5 s, Baku 184 -> 8 s,
+Sakhir 125 -> 14 s, Spielberg 74 -> 2 s, Austin 56 -> 4 s, Mexico City 28 -> 4 s, Imola 335 -> 21 s, Catalunya 205 -> 25 s,
+Lusail 143 -> 29 s (still poor; likely stops under the safety car). These are in-sample and flatter the model.
