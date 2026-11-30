@@ -10,6 +10,7 @@ from pitcritic.model import Rules
 from pitcritic.official import official_results
 from pitcritic.optimize import brute_force
 
+
 def stop_gap(session_key: int) -> dict:
     model = fit_race(session_key).model
     n_laps = max(o.laps for o in official_results(session_key))
