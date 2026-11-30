@@ -33,3 +33,22 @@ def test_splits_are_deterministic_disjoint_and_half_sized():
         assert set(train) | set(test) == set(drivers)
         assert len(train) == ceil(len(drivers) / 2)
     assert len({split(drivers, s)[0] for s in SEEDS}) > 1
+
+
+def test_suzuka_soft_drivers_excluded_so_every_training_half_has_a_soft_free_population():
+    pop = build_population(SUZUKA)
+    assert pop.no_fitted_curve == {"7": ("SOFT",), "30": ("SOFT",), "55": ("SOFT",)}
+    assert len(pop.drivers) == 16
+
+
+def test_every_held_out_compound_is_fitted_in_every_split():
+    from pitcritic.fit import clean_laps, fitted_compounds
+    from pitcritic.strategy import real_strategies
+
+    for key in (SUZUKA, MONZA, SHANGHAI, YAS):
+        pop = build_population(key)
+        strategies = real_strategies(key)
+        for seed in SEEDS:
+            train, test = split(pop.drivers, seed)
+            fitted = set(fitted_compounds(clean_laps(key, set(train))))
+            assert {c for d in test for c, _ in strategies[d]} <= fitted

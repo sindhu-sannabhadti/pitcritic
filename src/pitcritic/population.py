@@ -4,9 +4,9 @@ A driver is in the population only if, in order:
   1. lead-lap finisher with an official duration and a complete set of lap times,
   2. not flagged penalised (official time = lap sum within PENALTY_GAP_S),
   3. every stint has a tyre_age_at_start value,
-  4. every compound in their real strategy has a fitted curve, where a compound has one if it has
-     at least MIN_COMPOUND_LAPS clean laps among the remaining drivers (repeated to a fixed point,
-     because removing a driver removes their laps from the counts).
+  4. every compound in their real strategy has a fitted curve. A compound has one only if it has at
+     least MIN_COMPOUND_LAPS clean laps in the training half of EVERY seeded split of the remaining
+     drivers. Removing a driver changes the splits, so this is repeated to a fixed point.
 Laps of drivers outside the population are used in neither fit nor test.
 """
 
@@ -15,7 +15,7 @@ from math import ceil
 
 import numpy as np
 
-from pitcritic.fit import clean_laps, fitted_compounds
+from pitcritic.fit import DRY, clean_laps, fitted_compounds
 from pitcritic.official import official_results
 from pitcritic.strategy import real_start_ages, real_strategies
 
@@ -42,7 +42,10 @@ def build_population(session_key: int) -> Population:
 
     no_curve: dict[str, tuple[str, ...]] = {}
     while True:
-        comps = set(fitted_compounds(clean_laps(session_key, set(pool))))
+        comps = set(DRY)
+        for seed in SEEDS:
+            train, _ = split(tuple(pool), seed)
+            comps &= set(fitted_compounds(clean_laps(session_key, set(train))))
         dropped = {d: tuple(sorted({c for c, _ in strategies[d]} - comps)) for d in pool}
         dropped = {d: cs for d, cs in dropped.items() if cs}
         if not dropped:
