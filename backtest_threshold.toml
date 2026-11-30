@@ -1,0 +1,183 @@
+# Backtest pass criteria and pre-registration. Committed BEFORE any backtest code exists or runs.
+# The backtest refuses to run unless this file is committed and unmodified.
+
+justification = """
+The median error stays below the cost difference between strategy-level choices, so the
+model can support compound and stop-count conclusions, but not fine pit-lap advice.
+"""
+
+[provenance]
+# Gaps below were measured with `python -m pitcritic.gap` (min_stint = 5) at this code commit.
+# All code under src/ and tests/ was committed and unmodified when they were measured.
+gaps_measured_at_commit = "093f4899a2a3ae08dc8e404ec8b81a1b959eced6"
+data = "OpenF1 cache committed under data/openf1 (FastF1 needs an F1TV login since v3.9.0)"
+
+[optimizer_rules]
+# Apply to the optimizer's search space only. The backtest simulates each driver's ACTUAL strategy
+# with simulate_race and never passes it through is_legal.
+min_stint = 5
+max_stops = 3
+require_two_compounds = true
+
+[design]
+# Out-of-sample: the degradation model is fitted on training drivers only and scored on the others.
+seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+split = "drivers sorted by number; np.random.default_rng(seed).permutation; first ceil(n/2) train, rest held out"
+gated_pace_method = "first_stint_calibration"
+# A held-out driver's pace offset = mean of (observed - curve-without-offset) over that driver's clean
+# laps in their FIRST STINT ONLY, with tyre ages taken from OpenF1 tyre_age_at_start. No lap after the
+# first stint may feed the offset.
+diagnostic_pace_method = "zero_offset"
+# Method (a), zero offset, is run and reported but never gated.
+start_ages = "OpenF1 stints[].tyre_age_at_start; used by simulate_race(start_ages=...) for every driver"
+
+[population_rules]
+# A driver is in the population only if, in order:
+rule_1 = "lead-lap finisher with an official duration and a complete set of lap times"
+rule_2 = "not penalised: |sum of lap times - official duration| <= 2.0 s"
+rule_3 = "every stint has a tyre_age_at_start value"
+rule_4 = "every compound in the real strategy has a fitted curve: at least 30 clean laps in the training half of EVERY seeded split, repeated to a fixed point"
+laps_outside_population = "used in neither fit nor test"
+no_driver_excluded_after_results = true
+
+[fit_policy]
+# As implemented at gaps_measured_at_commit (fit.py): placeholders pending owner sign-off, frozen here.
+slow_lap_limit = 1.07
+min_compound_laps = 30
+clean_laps = "drop lap 1, in-laps, out-laps, SC/VSC laps and the lap after, non-dry compounds, laps over slow_lap_limit x fastest clean lap of the fitted drivers"
+
+[pass_rule]
+# Per gated race: median over the 20 splits of the per-split MEDIAN absolute error of total race
+# time across held-out drivers must be <= limit_s.
+# Per gated race: median over the 20 splits of the per-split WORST-driver absolute error must be <= worst_driver_s.
+# All three gated races must pass both.
+worst_driver_s = 25.0
+median_cap_s = 10.0
+
+[scope]
+gated = ["Suzuka", "Monza", "Shanghai"]
+reported = ["Singapore", "Hungaroring", "Yas Marina"]
+expected_failure = ["Interlagos"]
+excluded_races = "Montreal: OpenF1 stints disagree with pit records for all 20 drivers and the race ended under safety car (laps 67-70)."
+neutral_period_races = "Races with safety-car or VSC laps are not gated: the simulator has green-flag lap times only. Safety-car handling is a stretch goal."
+
+[neutral_cost_s]
+# Field-median excess lap time over neutralised and restart laps, per driver: invisible to the simulator.
+Mexico_City = 23.6
+Austin = 60.0
+Sakhir = 133.3
+Jeddah = 142.2
+Baku = 192.0
+Interlagos = 205.0
+
+[[gated_race]]
+name = "Suzuka"
+session_key = 10006
+stop_gap_s = 13.810   # best 2-stop minus best 1-stop, model fitted on all laps
+limit_s = 10.000  # min(median_cap_s, |stop_gap_s|)
+n_official_lead_lap_finishers = 19
+excluded_penalised = []
+excluded_missing_start_age = []
+excluded_no_fitted_curve = { "7" = ["SOFT"], "30" = ["SOFT"], "55" = ["SOFT"] }
+population = ["1", "4", "5", "6", "10", "12", "14", "16", "22", "23", "27", "31", "44", "63", "81", "87"]
+population_size = 16
+train_size = 8
+test_size = 8
+
+[[gated_race]]
+name = "Monza"
+session_key = 9912
+stop_gap_s = 20.853   # best 2-stop minus best 1-stop, model fitted on all laps
+limit_s = 10.000  # min(median_cap_s, |stop_gap_s|)
+n_official_lead_lap_finishers = 14
+excluded_penalised = ["12", "87"]
+excluded_missing_start_age = []
+excluded_no_fitted_curve = { "4" = ["SOFT"], "30" = ["SOFT"], "81" = ["SOFT"] }
+population = ["1", "5", "6", "16", "22", "23", "44", "55", "63"]
+population_size = 9
+train_size = 5
+test_size = 4
+
+[[gated_race]]
+name = "Shanghai"
+session_key = 9998
+stop_gap_s = 9.558   # best 2-stop minus best 1-stop, model fitted on all laps
+limit_s = 9.558  # min(median_cap_s, |stop_gap_s|)
+n_official_lead_lap_finishers = 13
+excluded_penalised = ["7"]
+excluded_missing_start_age = []
+excluded_no_fitted_curve = {}
+population = ["1", "4", "6", "12", "18", "23", "30", "31", "55", "63", "81", "87"]
+population_size = 12
+train_size = 6
+test_size = 6
+
+[[reported_race]]
+name = "Singapore"
+session_key = 9896
+stop_gap_s = 8.839   # best 2-stop minus best 1-stop, model fitted on all laps
+limit_s = 8.839  # min(median_cap_s, |stop_gap_s|)
+n_official_lead_lap_finishers = 9
+excluded_penalised = ["44"]
+excluded_missing_start_age = []
+excluded_no_fitted_curve = { "1" = ["SOFT"], "14" = ["SOFT"] }
+population = ["4", "12", "16", "63", "81", "87"]
+population_size = 6
+train_size = 3
+test_size = 3
+gated = false
+reason = "Too few finishers: 8 unpenalised lead-lap finishers before the compound rule, 6 after, so each split scores 3 drivers."
+
+[[reported_race]]
+name = "Hungaroring"
+session_key = 9928
+stop_gap_s = 0.270   # best 2-stop minus best 1-stop, model fitted on all laps
+limit_s = 0.270  # min(median_cap_s, |stop_gap_s|)
+n_official_lead_lap_finishers = 9
+excluded_penalised = ["16"]
+excluded_missing_start_age = []
+excluded_no_fitted_curve = {}
+population = ["1", "4", "5", "14", "18", "30", "63", "81"]
+population_size = 8
+train_size = 4
+test_size = 4
+gated = false
+reason = "The 1-stop vs 2-stop gap is 0.3 s, which this model cannot resolve, so the limit rule is unresolvable."
+
+[[reported_race]]
+name = "Yas Marina"
+session_key = 9839
+stop_gap_s = 4.326   # best 2-stop minus best 1-stop, model fitted on all laps
+limit_s = 4.326  # min(median_cap_s, |stop_gap_s|)
+n_official_lead_lap_finishers = 16
+excluded_penalised = ["18", "23", "87"]
+excluded_missing_start_age = []
+excluded_no_fitted_curve = { "27" = ["SOFT"], "44" = ["SOFT"] }
+population = ["1", "4", "5", "12", "14", "16", "22", "31", "55", "63", "81"]
+population_size = 11
+train_size = 6
+test_size = 5
+gated = false
+reason = "The 1-stop vs 2-stop gap is 4.3 s, below the noise floor (about 3-4 s even if laps were independent), so this model cannot resolve that choice. Decided before any backtest ran."
+
+[[expected_failure]]
+name = "Interlagos"
+session_key = 9869
+stop_gap_s = -8.157   # best 2-stop minus best 1-stop, model fitted on all laps
+limit_s = 8.157  # min(median_cap_s, |stop_gap_s|)
+n_official_lead_lap_finishers = 17
+excluded_penalised = []
+excluded_missing_start_age = []
+excluded_no_fitted_curve = { "1" = ["HARD"], "14" = ["HARD"], "18" = ["HARD"], "22" = ["HARD"], "31" = ["HARD"] }
+population = ["4", "6", "10", "12", "23", "27", "30", "43", "55", "63", "81", "87"]
+population_size = 12
+train_size = 6
+test_size = 6
+gated = false
+expected_to_fail = true
+prediction = """Written before any backtest ran. Interlagos has 4 safety-car and 2 VSC laps (8 laps counting restarts).
+The field-median excess lap time over those laps is about 205 s per driver, which the green-flag
+simulator cannot see, so simulated totals are predicted to undershoot official times by roughly 205 s
+for every driver, and the race is predicted to fail both pass rules by a wide margin. It is reported to
+show that the failure is explained by neutralised laps, not by degradation or pit loss."""
+predicted_undershoot_s = 205.0
