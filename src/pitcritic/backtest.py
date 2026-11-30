@@ -18,7 +18,13 @@ from pathlib import Path
 
 import numpy as np
 
-from pitcritic.fit import _tidy, calibration_laps, first_stint_offset, fit_race
+from pitcritic.fit import (
+    _tidy,
+    calibration_laps,
+    first_stint_offset,
+    fit_race,
+    lap1_penalty,
+)
 from pitcritic.model import simulate_race
 from pitcritic.official import official_results
 from pitcritic.population import MIN_CALIBRATION_LAPS, build_population, split
@@ -39,7 +45,7 @@ def driver_offset(model, df, pits, neutral, train, driver, method) -> tuple[floa
     return first_stint_offset(model, laps, "median" if method == "first_stint_median" else "mean"), len(laps)
 
 
-def run_race(race: dict, seeds: list[int]) -> list[dict]:
+def run_race(race: dict, seeds: list[int], lap1: bool = False) -> list[dict]:
     sk = race["session_key"]
     pop = build_population(sk)
     if tuple(race["population"]) != pop.drivers:
@@ -51,15 +57,16 @@ def run_race(race: dict, seeds: list[int]) -> list[dict]:
     for seed in seeds:
         train, test = split(pop.drivers, seed)
         fit = fit_race(sk, set(train))
+        penalty = lap1_penalty(df, pits, neutral, set(train)) if lap1 else 0.0
         for d in test:
             missing = {c for c, _ in strategies[d]} - set(fit.model.base)
             if missing:
                 raise RuntimeError(f"{race['name']} seed {seed} driver {d}: no fitted curve for {sorted(missing)}")
             for method in METHODS:
                 offset, n = driver_offset(fit.model, df, pits, neutral, train, d, method)
-                predicted = simulate_race(replace(fit.model, offset=offset), strategies[d], ages[d])
+                predicted = simulate_race(replace(fit.model, offset=offset, lap1_penalty=penalty), strategies[d], ages[d])
                 rows.append({
-                    "race": race["name"], "seed": seed, "driver": d, "method": method, "n_calibration_laps": n,
+                    "race": race["name"], "seed": seed, "driver": d, "method": method, "n_calibration_laps": n, "lap1_penalty": penalty,
                     "predicted": predicted, "official": official[d], "error": predicted - official[d],
                 })
     return rows
@@ -101,13 +108,13 @@ def summarise(rows: list[dict], limit_s: float, worst_cap_s: float) -> dict:
     return out
 
 
-def run_all(config: dict) -> dict:
+def run_all(config: dict, lap1: bool = False) -> dict:
     seeds = config["design"]["seeds"]
     worst_cap = config["pass_rule"]["worst_driver_s"]
     races = {}
     for tier in ("gated_race", "reported_race", "expected_failure"):
         for race in config[tier]:
-            rows = run_race(race, seeds)
+            rows = run_race(race, seeds, lap1)
             races[race["name"]] = {
                 "tier": tier, "limit_s": race["limit_s"], "rows": rows,
                 "summary": summarise(rows, race["limit_s"], worst_cap),
@@ -139,26 +146,56 @@ def report(result: dict, config: dict) -> None:
     print(f"\nGATED VERDICT (all three gated races pass both rules): {'PASS' if result['gated_verdict_pass'] else 'FAIL'}")
 
 
+def compare_report(v1: dict, v2: dict) -> None:
+    """v1 (pre-registered) beside v2 (post-hoc, not pre-registered). v2 carries no verdict."""
+    print("\n#### v1 = pre-registered (verdict FAIL stands).  v2 = post-hoc, NOT pre-registered: lap-1 penalty added. ####")
+    for name in v1["races"]:
+        a, b = v1["races"][name]["summary"][GATED_METHOD], v2["races"][name]["summary"][GATED_METHOD]
+        print(f"\n== {name} [{v1['races'][name]['tier']}]  limit {v1['races'][name]['limit_s']:.3f} s")
+        print(f"   {'':34s}{'v1':>9s}{'v2':>9s}")
+        rows = [
+            ("median of per-split median |err|", a["median_of_split_medians"], b["median_of_split_medians"]),
+            ("median of per-split worst |err|", a["median_of_split_worst"], b["median_of_split_worst"]),
+            ("bias: median signed error", statistics.median(a["split_median_signed"]), statistics.median(b["split_median_signed"])),
+        ] + [(f"spread of split medians: {k}", a["spread_of_split_medians"][k], b["spread_of_split_medians"][k]) for k in ("min", "q25", "q75", "max")]
+        for label, x, y in rows:
+            print(f"   {label:34s}{x:9.2f}{y:9.2f}")
+        print("   v2 per-split median |err|:", [round(x, 1) for x in b["split_median_abs"]])
+        if v1["races"][name]["tier"] == "gated_race":
+            print("   per driver, pooled over splits (median |err| / median signed err):  v1 | v2")
+            for d, va in a["per_driver"].items():
+                vb = b["per_driver"][d]
+                print(f"     #{d:>2} ({va['n_splits']:2d}x): {va['median_abs']:6.2f} / {va['median_signed']:+7.2f}  |  {vb['median_abs']:6.2f} / {vb['median_signed']:+7.2f}")
+
+
 def main(argv: list[str] | None = None, repo: Path = REPO) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--reason", help="required to overwrite earlier results; logged in results/run_log.md")
+    parser.add_argument("--variant", choices=("v1", "v2"), default="v1")
     args = parser.parse_args(argv)
     try:
         info = check_preregistration(repo)
     except PreregistrationError as e:
         sys.exit(f"refusing to run: {e}")
-    results_path = repo / "results" / "backtest.json"
-    if results_path.exists() and not args.reason:
-        sys.exit("refusing to run: results/backtest.json exists. Rerun only with --reason '<what changed>'.")
+    v2 = args.variant == "v2"
+    results_path = repo / "results" / ("backtest_v2.json" if v2 else "backtest.json")
+    if results_path.exists():
+        sys.exit(f"refusing to run: {results_path.name} exists. Rerun only with a logged model change.")
+    if v2 and not args.reason:
+        sys.exit("refusing to run v2 without --reason (it is post-hoc and must be logged)")
     config = tomllib.loads((repo / FILE).read_text())
-    result = run_all(config)
-    report(result, config)
+    result = run_all(config, lap1=v2)
+    if v2:
+        compare_report(json.loads((repo / "results" / "backtest.json").read_text()), result)
+    else:
+        report(result, config)
     now = datetime.now(UTC).isoformat(timespec="seconds")
+    label = "v2, post-hoc, not pre-registered" if v2 else "v1, pre-registered"
     reason = args.reason or "first run"
     results_path.parent.mkdir(exist_ok=True)
-    results_path.write_text(json.dumps({**info, "run_at": now, "reason": reason, **result}))
+    results_path.write_text(json.dumps({**info, "run_at": now, "variant": label, "reason": reason, **result}))
     with (results_path.parent / "run_log.md").open("a") as log:
-        log.write(f"- {now} code {info['head'][:7]} config {info['config_commit'][:7]}: {reason}\n")
+        log.write(f"- {now} code {info['head'][:7]} config {info['config_commit'][:7]} [{label}]: {reason}\n")
 
 
 if __name__ == "__main__":

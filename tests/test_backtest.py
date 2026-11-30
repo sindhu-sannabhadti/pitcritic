@@ -74,3 +74,19 @@ def test_offset_ignores_laps_after_the_first_stint_but_not_within_it(monkeypatch
     base = _offset_after(monkeypatch, d, train, model, lambda lap, end: False)
     assert _offset_after(monkeypatch, d, train, model, lambda lap, end: lap > end) == base
     assert _offset_after(monkeypatch, d, train, model, lambda lap, end: 2 <= lap < end) != base
+
+
+def test_v1_path_is_unchanged_by_the_lap1_option():
+    import json
+    import tomllib
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    config = tomllib.loads((root / FILE).read_text())
+    monza = next(r for r in config["gated_race"] if r["name"] == "Monza")
+    committed = {
+        (r["seed"], r["driver"], r["method"]): r["error"]
+        for r in json.loads((root / "results" / "backtest.json").read_text())["races"]["Monza"]["rows"]
+    }
+    rows = backtest.run_race(monza, config["design"]["seeds"])
+    assert {(r["seed"], r["driver"], r["method"]): r["error"] for r in rows} == pytest.approx(committed, abs=1e-9)
