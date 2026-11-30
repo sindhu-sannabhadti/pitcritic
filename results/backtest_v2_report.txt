@@ -1,0 +1,119 @@
+
+#### v1 = pre-registered (verdict FAIL stands).  v2 = post-hoc, NOT pre-registered: lap-1 penalty added. ####
+
+== Suzuka [gated_race]  limit 10.000 s
+                                            v1       v2
+   median of per-split median |err|       9.86     4.76
+   median of per-split worst |err|       17.72    11.11
+   bias: median signed error             -9.86    -3.60
+   spread of split medians: min           3.38     1.70
+   spread of split medians: q25           8.20     3.87
+   spread of split medians: q75          12.19     6.45
+   spread of split medians: max          20.09    12.78
+   v2 per-split median |err|: [4.5, 6.4, 2.5, 2.9, 5.7, 4.0, 1.7, 7.7, 5.6, 4.1, 3.5, 6.7, 2.9, 5.9, 4.1, 4.9, 8.6, 12.8, 7.4, 4.6]
+   per driver, pooled over splits (median |err| / median signed err):  v1 | v2
+     # 1 (10x):   6.22 /   -6.22  |    0.95 /   +0.75
+     # 4 (10x):   4.89 /   -4.89  |    2.19 /   +2.19
+     # 5 ( 9x):  14.97 /  -14.97  |    8.41 /   -8.41
+     # 6 (12x):  13.98 /  -13.98  |    7.20 /   -7.20
+     #10 (10x):   6.80 /   -6.80  |    1.37 /   -0.89
+     #12 (11x):   5.18 /   -5.18  |    1.43 /   +0.98
+     #14 ( 9x):  11.34 /  -11.34  |    4.72 /   -4.72
+     #16 ( 4x):   8.78 /   -8.78  |    1.47 /   -1.47
+     #22 ( 8x):   3.76 /   -3.76  |    3.19 /   +3.19
+     #23 (11x):   8.59 /   -8.59  |    3.03 /   -3.03
+     #27 ( 7x):  17.65 /  -17.65  |   11.18 /  -11.18
+     #31 (12x):  20.24 /  -20.24  |   14.34 /  -14.34
+     #44 (13x):  11.20 /  -11.20  |    5.23 /   -5.23
+     #63 (11x):   3.62 /   -3.62  |    3.20 /   +3.20
+     #81 ( 9x):   1.82 /   +1.82  |    7.84 /   +7.84
+     #87 (14x):  13.81 /  -13.81  |    7.64 /   -7.64
+
+== Monza [gated_race]  limit 10.000 s
+                                            v1       v2
+   median of per-split median |err|       9.40     4.13
+   median of per-split worst |err|       25.97    20.15
+   bias: median signed error             -9.40    -2.92
+   spread of split medians: min           7.05     1.77
+   spread of split medians: q25           8.21     2.45
+   spread of split medians: q75          12.62     5.64
+   spread of split medians: max          13.83     9.62
+   v2 per-split median |err|: [1.8, 2.4, 5.4, 2.4, 4.6, 2.2, 4.3, 9.6, 7.0, 5.2, 2.8, 7.4, 6.6, 2.6, 3.9, 2.2, 3.5, 6.3, 1.9, 4.7]
+   per driver, pooled over splits (median |err| / median signed err):  v1 | v2
+     # 1 ( 7x):  13.71 /  -13.71  |    5.59 /   -5.59
+     # 5 ( 9x):   7.97 /   -7.97  |    2.23 /   -2.20
+     # 6 ( 8x):  13.42 /  -13.42  |    6.95 /   -6.95
+     #16 ( 8x):   9.82 /   -9.82  |    2.73 /   -2.73
+     #22 (10x):  28.22 /  -28.22  |   21.64 /  -21.64
+     #23 ( 9x):   5.90 /   -5.90  |    1.39 /   +1.34
+     #44 ( 8x):  10.21 /  -10.21  |    3.78 /   -3.47
+     #55 (10x):  10.40 /  -10.40  |    3.88 /   -3.88
+     #63 (11x):   4.07 /   -4.07  |    3.37 /   +3.37
+
+== Shanghai [gated_race]  limit 9.558 s
+                                            v1       v2
+   median of per-split median |err|      11.10     8.15
+   median of per-split worst |err|       21.60    19.51
+   bias: median signed error             -8.30    -2.54
+   spread of split medians: min           5.85     3.01
+   spread of split medians: q25           8.74     6.28
+   spread of split medians: q75          12.68    11.99
+   spread of split medians: max          64.23    68.45
+   v2 per-split median |err|: [3.0, 4.2, 5.2, 6.2, 11.4, 8.1, 15.9, 15.2, 68.4, 13.0, 8.1, 11.8, 12.6, 9.4, 6.1, 6.6, 8.9, 7.3, 6.3, 6.6]
+   per driver, pooled over splits (median |err| / median signed err):  v1 | v2
+     # 1 ( 7x):  28.65 /  +28.65  |   34.22 /  +34.22
+     # 4 (10x):  11.07 /  -11.07  |    5.96 /   -4.73
+     # 6 ( 9x):  16.91 /  -16.61  |   10.16 /  -10.10
+     #12 (13x):   5.75 /   -5.75  |    2.81 /   +0.04
+     #18 ( 8x):  13.86 /  -11.20  |    8.81 /   -5.82
+     #23 (14x):   8.42 /   -8.42  |    7.36 /   -2.60
+     #30 ( 9x):   8.80 /   -6.69  |    1.62 /   -0.66
+     #31 (10x):  13.13 /  +13.13  |   17.82 /  +17.82
+     #55 (12x):  16.31 /  -16.31  |   11.13 /  -11.13
+     #63 ( 9x):   5.35 /   +1.13  |    6.93 /   +6.93
+     #81 ( 8x):   7.61 /   -7.61  |    6.00 /   +0.29
+     #87 (11x):  13.07 /  +13.07  |   18.02 /  +18.02
+
+== Singapore [reported_race]  limit 8.839 s
+                                            v1       v2
+   median of per-split median |err|      10.69     8.12
+   median of per-split worst |err|       18.15    10.12
+   bias: median signed error            -10.46    -0.84
+   spread of split medians: min           2.95     3.02
+   spread of split medians: q25           9.29     5.88
+   spread of split medians: q75          15.88    10.32
+   spread of split medians: max          20.45    21.69
+   v2 per-split median |err|: [14.3, 6.6, 14.3, 4.2, 7.1, 10.3, 10.3, 5.9, 7.7, 14.3, 8.5, 8.5, 8.5, 5.9, 21.7, 3.0, 3.6, 5.7, 7.1, 10.3]
+
+== Hungaroring [reported_race]  limit 0.270 s
+                                            v1       v2
+   median of per-split median |err|      13.81     6.48
+   median of per-split worst |err|       24.16    15.90
+   bias: median signed error            -13.81    -6.15
+   spread of split medians: min           0.76     2.38
+   spread of split medians: q25           8.39     5.61
+   spread of split medians: q75          15.18     7.67
+   spread of split medians: max          20.63    11.78
+   v2 per-split median |err|: [8.1, 11.8, 5.8, 5.6, 3.6, 10.5, 7.5, 7.5, 5.6, 7.5, 10.5, 6.4, 5.9, 2.4, 6.5, 2.4, 6.5, 6.4, 5.6, 8.5]
+
+== Yas Marina [reported_race]  limit 4.326 s
+                                            v1       v2
+   median of per-split median |err|      11.25    10.21
+   median of per-split worst |err|       29.30    23.66
+   bias: median signed error             -4.46     0.99
+   spread of split medians: min           3.80     5.19
+   spread of split medians: q25           8.60     7.70
+   spread of split medians: q75          13.77    17.29
+   spread of split medians: max          29.29    23.22
+   v2 per-split median |err|: [7.3, 9.9, 19.5, 8.5, 16.9, 10.6, 23.2, 5.2, 22.9, 18.5, 10.6, 9.8, 7.8, 8.1, 15.3, 5.5, 7.5, 18.6, 5.8, 13.1]
+
+== Interlagos [expected_failure]  limit 8.157 s
+                                            v1       v2
+   median of per-split median |err|     210.75   203.50
+   median of per-split worst |err|      224.94   217.69
+   bias: median signed error           -210.75  -203.50
+   spread of split medians: min         200.89   194.38
+   spread of split medians: q25         205.52   198.75
+   spread of split medians: q75         216.26   208.85
+   spread of split medians: max         224.07   215.95
+   v2 per-split median |err|: [209.4, 209.5, 210.4, 208.1, 198.1, 195.6, 206.7, 195.0, 203.0, 207.4, 195.6, 200.2, 194.4, 203.5, 199.0, 208.6, 203.5, 199.9, 213.1, 215.9]

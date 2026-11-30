@@ -53,3 +53,4 @@ lap-1 omission accounts for the bias. It is not independent evidence of model sk
   was not gated on the test result. e373a3d fixed the fixture. Every commit since has been gated on a passing suite.
 - c2c2931 (the toml change) intentionally preceded the code implementing it, so the guard test was red at that
   commit until 910adc5. Disclosed here for bisecting.
+- 2026-11-30T06:09:45+00:00 code 55eeb8f config c2c2931 [v2, post-hoc, not pre-registered]: v2, post-hoc, not pre-registered: lap-1 penalty (training-only median); nothing else changed. See log entry above.
