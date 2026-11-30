@@ -11,8 +11,11 @@ from pitcritic import openf1
 WET = {"INTERMEDIATE", "WET"}
 
 
-def neutralised_laps(race_control: list[dict]) -> tuple[set[int], set[int], int]:
-    """Return (safety-car laps, VSC laps, red-flag count) from race-control messages."""
+def neutralised_laps(race_control: list[dict], last_lap: int) -> tuple[set[int], set[int], int]:
+    """Return (safety-car laps, VSC laps, red-flag count) from race-control messages.
+
+    A period still open when the race ends (no "IN THIS LAP"/"ENDING" message) runs to `last_lap`.
+    """
     sc, vsc, reds = set(), set(), 0
     sc_start = vsc_start = None
     for m in sorted(race_control, key=lambda m: m["date"]):
@@ -31,6 +34,10 @@ def neutralised_laps(race_control: list[dict]) -> tuple[set[int], set[int], int]
         elif "SAFETY CAR IN THIS LAP" in msg and sc_start is not None:
             sc.update(range(sc_start, lap + 1))
             sc_start = None
+    if sc_start is not None:
+        sc.update(range(sc_start, last_lap + 1))
+    if vsc_start is not None:
+        vsc.update(range(vsc_start, last_lap + 1))
     return sc, vsc, reds
 
 
@@ -40,7 +47,7 @@ def audit_race(sess: dict) -> dict:
     results = [r for r in data["session_result"] if r["duration"] is not None]
     n_laps = max((r["number_of_laps"] for r in results), default=0)
 
-    sc, vsc, reds = neutralised_laps(data["race_control"])
+    sc, vsc, reds = neutralised_laps(data["race_control"], n_laps)
     neutral = sc | vsc
 
     laps_by_driver = defaultdict(dict)

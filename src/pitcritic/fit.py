@@ -32,7 +32,8 @@ class Fit:
 def _tidy(session_key: int) -> tuple[pd.DataFrame, list[dict], set[int]]:
     laps = pd.DataFrame(openf1.load(session_key, "laps"))
     stints = openf1.load(session_key, "stints")
-    sc, vsc, _ = neutralised_laps(openf1.load(session_key, "race_control"))
+    last_lap = max(r["number_of_laps"] or 0 for r in openf1.load(session_key, "session_result"))
+    sc, vsc, _ = neutralised_laps(openf1.load(session_key, "race_control"), last_lap)
     neutral = sc | vsc | {n + 1 for n in sc | vsc}
 
     rows = []
