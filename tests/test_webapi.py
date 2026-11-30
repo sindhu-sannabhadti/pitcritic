@@ -19,7 +19,7 @@ def test_races_flag_unusable_and_unreliable_races():
     assert len(races) == 24
     assert not races["Montreal"]["usable"] and not races["Miami"]["usable"]
     assert races["Suzuka"]["usable"] and any("counts toward" in n for n in races["Suzuka"]["notes"])
-    assert any("unreliable" in n for n in races["Zandvoort"]["notes"])
+    assert any("safety-car" in n for n in races["Zandvoort"]["notes"])
 
 
 def test_simulate_matches_the_core_simulator():
@@ -140,8 +140,8 @@ def test_every_race_the_ui_offers_returns_finite_numbers():
 def test_any_neutralised_lap_marks_advice_unreliable():
     races = {r["name"]: r for r in webapi.races_summary()}
     for name in ("Sakhir", "Mexico City", "Austin"):
-        assert any("unreliable" in n for n in races[name]["notes"]), name
-    assert not any("unreliable" in n for n in races["Suzuka"]["notes"])
+        assert any("safety-car" in n for n in races[name]["notes"]), name
+    assert not any("safety-car" in n for n in races["Suzuka"]["notes"])
     assert not races["Silverstone"]["usable"]
 
 
@@ -153,3 +153,19 @@ def test_optimizer_extrapolation_is_flagged():
     assert longest > 40 and any("extrapolating" in w for w in out["warnings"])
     assert webapi.simulate(SUZUKA, "1", "MEDIUM:21,HARD:32")["warnings"] == []
     assert any("extrapolating" in w for w in webapi.simulate(SUZUKA, "1", "MEDIUM:5,HARD:48")["warnings"])
+
+
+def test_safety_car_time_correction_closes_most_of_the_in_sample_gap():
+    import statistics
+
+    gaps = {}
+    for key, name in ((9920, "Zandvoort"), (9869, "Interlagos"), (9896, "Singapore"), (SUZUKA, "Suzuka")):
+        d = webapi.race_detail(key)
+        ok = [x for x in d["drivers"] if not x["unsupported"] and not x["penalised"]]
+        raw = statistics.median(abs(x["predicted_lap1"] - x["official"]) for x in ok)
+        adj = statistics.median(abs(x["predicted_lap1"] + d["neutral_cost"] - x["official"]) for x in ok)
+        gaps[name] = (raw, adj, d["neutral_cost"])
+    assert gaps["Suzuka"][2] == 0 and gaps["Singapore"][2] == 0
+    for name in ("Zandvoort", "Interlagos"):
+        raw, adj, cost = gaps[name]
+        assert cost > 100 and adj < 0.35 * raw, (name, gaps[name])

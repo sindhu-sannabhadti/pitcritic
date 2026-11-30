@@ -51,7 +51,7 @@ def test_monza_shows_failure_and_marks_drivers_outside_the_backtest(page):
 
 def test_zandvoort_warns_and_optimizer_and_slider_work(page):
     pick_race(page, "Zandvoort")
-    assert "Advice is unreliable" in page.inner_text("#banners")
+    assert "Safety car / VSC" in page.inner_text("#banners") and "added back" in page.inner_text("#banners")
     page.click("#opt")
     page.wait_for_function("document.querySelector('#results').innerText.includes('Optimizer')")
     before = page.inner_text("#results")
