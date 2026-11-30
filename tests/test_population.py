@@ -1,0 +1,35 @@
+from math import ceil
+
+from pitcritic.population import SEEDS, build_population, split
+
+SUZUKA, MONZA, SHANGHAI, YAS = 10006, 9912, 9998, 9839
+
+
+def test_monza_population_rules():
+    pop = build_population(MONZA)
+    assert pop.penalised == ("12", "87")
+    assert pop.no_fitted_curve == {"4": ("SOFT",), "30": ("SOFT",), "81": ("SOFT",)}
+    assert len(pop.drivers) == 9
+    assert not {"4", "12", "30", "81", "87"} & set(pop.drivers)
+
+
+def test_yas_marina_soft_drivers_excluded():
+    assert set(build_population(YAS).no_fitted_curve) == {"27", "44"}
+
+
+def test_shanghai_population_drops_only_the_penalised_driver():
+    pop = build_population(SHANGHAI)
+    assert pop.penalised == ("7",)
+    assert not pop.no_fitted_curve and not pop.missing_start_age
+    assert len(pop.drivers) == 12
+
+
+def test_splits_are_deterministic_disjoint_and_half_sized():
+    drivers = build_population(SUZUKA).drivers
+    for seed in SEEDS:
+        train, test = split(drivers, seed)
+        assert (train, test) == split(drivers, seed)
+        assert not set(train) & set(test)
+        assert set(train) | set(test) == set(drivers)
+        assert len(train) == ceil(len(drivers) / 2)
+    assert len({split(drivers, s)[0] for s in SEEDS}) > 1
