@@ -5,24 +5,27 @@ import pytest
 from pitcritic.prereg import FILE, PreregistrationError, check_preregistration
 
 
+def git(repo, *args):
+    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     for k, v in {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}.items():
         monkeypatch.setenv(k, v)
-    git = lambda *a: subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True)
-    git("init", "-q")
+    git(tmp_path, "init", "-q")
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "x.py").write_text("x = 1\n")
-    git("add", "src")
-    git("commit", "-q", "-m", "code")
-    tmp_path.git = git
+    git(tmp_path, "add", "src")
+    git(tmp_path, "commit", "-q", "-m", "code")
     return tmp_path
 
 
 def commit_config(repo):
     (repo / FILE).write_text("a = 1\n")
-    repo.git("add", FILE)
-    repo.git("commit", "-q", "-m", "config")
+    git(repo, "add", FILE)
+    git(repo, "commit", "-q", "-m", "config")
 
 
 def test_committed_unmodified_config_passes(repo):
@@ -44,7 +47,7 @@ def test_untracked_file_refuses(repo):
 
 def test_staged_but_never_committed_refuses(repo):
     (repo / FILE).write_text("a = 1\n")
-    repo.git("add", FILE)
+    git(repo, "add", FILE)
     with pytest.raises(PreregistrationError, match="never been committed"):
         check_preregistration(repo)
 
@@ -59,7 +62,7 @@ def test_modified_after_commit_refuses(repo):
 def test_staged_modification_refuses(repo):
     commit_config(repo)
     (repo / FILE).write_text("a = 2\n")
-    repo.git("add", FILE)
+    git(repo, "add", FILE)
     with pytest.raises(PreregistrationError, match="differs from HEAD"):
         check_preregistration(repo)
 
