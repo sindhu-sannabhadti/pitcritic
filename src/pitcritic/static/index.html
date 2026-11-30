@@ -63,7 +63,7 @@
         <li><b>The backtest.</b> The fair accuracy test. Hide half the drivers, fit the model on the other half, predict the hidden drivers' race times from their real strategies, and compare with the official times. Repeat 20 times with different random splits. The pass/fail limits (for example "median error at most 10 s") were written down <i>before</i> running it. Overall it <b>failed</b>, so read predictions as rough: fine for comparing tyre and stop-count choices, not for picking the exact lap to pit.</li>
         <li><b>"Counts toward the backtest verdict" vs "reported only".</b> Three clean dry races with no safety car (Suzuka, Monza, Shanghai) counted toward the pass/fail decision. Others were run and reported but did not count.</li>
         <li><b>Greyed-out races.</b> They can't be used: the data source lists their tyre stints differently from their pit stops, or the model could not be fitted. They are listed under the race picker.</li>
-        <li><b>"Advice unreliable".</b> The race had a safety car, virtual safety car or rain. Cars run slowly then and the model cannot see it, so its predictions miss by minutes. They are left in on purpose, to show where the model breaks.</li>
+        <li><b>Safety-car / VSC races.</b> Most races have one. Cars run slowly behind it and the model, which only knows normal racing pace, cannot see that, so its raw totals come out minutes too fast. The page adds the estimated lost time back (a post-hoc correction that was not backtested; you can untick it). The model also cannot see that pit stops are cheaper under a safety car, so pit-timing advice in these races is indicative only. None of these races counted in the backtest.</li>
         <li><b>&#8224; and "unavailable" drivers.</b> &#8224; means the driver was not in the backtest (they ran soft tyres with too few clean laps to model, or had a time penalty), so accuracy for them is untested. "Unavailable" means that driver cannot be simulated at all, for the same tyre reason.</li>
         <li><b>Lap-1 penalty.</b> A standing start makes lap 1 about 6 to 7 s slower than a normal lap. The original (pre-registered) model ignored that and predicted races about 9 s too fast. The checkbox adds a correction that was chosen <i>after</i> the backtest failed, so it is not part of the pre-registered result.</li>
       </ul>
@@ -74,6 +74,7 @@
       <label>Race <select id="race"></select></label>
       <label>Driver <select id="driver"></select></label>
       <label class="check"><input type="checkbox" id="lap1"> add lap-1 penalty (post-hoc v2, not pre-registered)</label>
+      <label class="check" id="sclabel" style="display:none"><input type="checkbox" id="sc" checked> add estimated safety-car/VSC time back (post-hoc, not backtested)</label>
     </div>
     <div class="note" id="racenote"></div>
     <div class="top">
@@ -150,6 +151,7 @@ function fmtTime(s) {
 function sign(x, d = 1) { return (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d) + " s"; }
 function stintText(strategy) { return strategy.map(([c, n]) => `${LETTER[c] || c[0]}${n}`).join(" "); }
 function lap1() { return $("lap1").checked ? 1 : 0; }
+function scAdj() { return R && R.neutral_cost > 0 && $("sc").checked ? R.neutral_cost : 0; }
 function esc(t) { return String(t).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
 
 async function api(path) {
@@ -175,6 +177,7 @@ async function init() {
   sel.onchange = () => loadRace(+sel.value).catch(e => { $("err").textContent = "Could not load this race: " + e.message; });
   $("driver").onchange = () => selectDriver($("driver").value);
   $("lap1").onchange = () => { optimum = null; renderAll(); };
+  $("sc").onchange = () => renderResults();
   $("addstop").onclick = addStop; $("removestop").onclick = removeStop;
   $("reset").onclick = resetPlan; $("opt").onclick = runOptimizer;
   $("legend").innerHTML = Object.keys(COLORS).map(c => `<span><i style="background:${COLORS[c]}"></i>${c.toLowerCase()}</span>`).join("");
@@ -210,12 +213,13 @@ async function loadRace(key) {
     sel.appendChild(o);
   }
   const banners = [];
-  if (R.unreliable) banners.push(["bad", `Advice is unreliable for this race: ${R.neutral_laps.length} safety-car/VSC laps` + (R.wet ? " and wet running" : "") +
-    `. The model only knows green-flag lap times, so predicted totals miss the official times by minutes. Treat the comparison as a demonstration of the model's limits.`]);
+  if (R.wet) banners.push(["bad", "This race had wet running, which the model cannot handle: its predictions are not meaningful."]);
+  if (R.neutral_laps.length) banners.push(["warn", `<b>Safety car / VSC:</b> this race had ${R.neutral_laps.length} neutralised laps (shaded yellow on the chart). The model only knows green-flag pace, so by default each total has an estimated <b>+${R.neutral_cost.toFixed(0)} s</b> added back: the field's median extra time over those laps. That correction is post-hoc and was not backtested; untick the box to see the raw model. The model also cannot see that stops are cheaper under a safety car, so pit-timing advice here is indicative only.`]);
   banners.push(backtestBanner());
   const skipped = R.drivers.filter(d => d.unsupported).length;
   if (skipped) banners.push(["warn", `${skipped} driver(s) unavailable: they ran a compound with too few clean laps to fit a curve.`]);
   $("banners").innerHTML = banners.map(([k, t]) => `<div class="banner ${k}">${t}</div>`).join("");
+  $("sclabel").style.display = R.neutral_cost > 0 ? "" : "none";
   renderMap();
   selectDriver(R.drivers.find(d => !d.unsupported).number);
 }
@@ -368,11 +372,12 @@ function renderWarnings() {
 function renderResults() {
   renderWarnings();
   $("pitloss").textContent = R.pit_loss.toFixed(1);
-  const d = drv(), has = d.predicted !== undefined, real = has ? (lap1() ? d.predicted_lap1 : d.predicted) : null;
+  const d = drv(), has = d.predicted !== undefined, adj = scAdj();
+  const real = has ? (lap1() ? d.predicted_lap1 : d.predicted) + adj : null;
   const used = d.start_ages.some(a => a > 0) ? " (used-tyre start)" : "";
   const rows = [["Real strategy", stintText(d.strategy) + used, real, null]];
-  if (lastSim) rows.push(["Your plan", stintText(parsePlan(planString())) + " (fresh start)", lastSim.total, real]);
-  if (optimum) rows.push(["Optimizer", stintText(optimum.plan) + " (fresh start)", optimum.total, real]);
+  if (lastSim) rows.push(["Your plan", stintText(parsePlan(planString())) + " (fresh start)", lastSim.total + adj, real]);
+  if (optimum) rows.push(["Optimizer", stintText(optimum.plan) + " (fresh start)", optimum.total + adj, real]);
   let html = `<tr><th>Strategy</th><th>Stints (S/M/H + laps)</th><th class="num">Model total</th><th class="num">vs real (model)</th><th class="num">vs official (in-sample)</th></tr>`;
   for (const [name, text, total, base] of rows) {
     html += `<tr><td>${name}</td><td>${text}</td><td class="num">${total === null ? "—" : fmtTime(total)}</td>` +
@@ -381,7 +386,7 @@ function renderResults() {
   }
   html += `<tr><td>Official result</td><td></td><td class="num">${fmtTime(d.official)}</td><td></td><td></td></tr>`;
   $("results").innerHTML = html;
-  $("modelnote").textContent = has ? `In-sample error for ${d.acronym}'s real strategy: without lap-1 penalty ${sign(d.predicted - d.official)}, with it ${sign(d.predicted_lap1 - d.official)}.` : "";
+  $("modelnote").textContent = (has ? `In-sample error for ${d.acronym}'s real strategy: without lap-1 penalty ${sign(d.predicted + adj - d.official)}, with it ${sign(d.predicted_lap1 + adj - d.official)}.` : "") + (adj ? ` Totals include +${adj.toFixed(0)} s of estimated safety-car/VSC time.` : "");
 }
 function parsePlan(s) { return s.split(",").map(p => { const [c, n] = p.split(":"); return [c, +n]; }); }
 
