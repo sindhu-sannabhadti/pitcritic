@@ -97,3 +97,31 @@ def test_http_endpoints(server):
     with pytest.raises(urllib.error.HTTPError) as missing:
         urllib.request.urlopen(server + "/nope")
     assert missing.value.code == 404
+
+
+def test_backtest_banner_numbers_come_from_the_committed_results():
+    suz, mon, sha = (webapi.backtest_info(n) for n in ("Suzuka", "Monza", "Shanghai"))
+    assert suz["overall_v1_verdict"] == "FAIL" and suz["gated"]
+    assert suz["v1"]["passes_median"] and suz["v1"]["passes_worst"] and suz["v1"]["median"] == pytest.approx(9.86, abs=0.01)
+    assert mon["v1"]["passes_median"] and not mon["v1"]["passes_worst"]
+    assert not sha["v1"]["passes_median"] and sha["limit_s"] == pytest.approx(9.558)
+    assert suz["v2"]["median"] < suz["v1"]["median"]
+    assert webapi.backtest_info("Zandvoort") is None
+    assert webapi.backtest_info("Interlagos")["tier"] == "backtest: expected failure"
+
+
+def test_drivers_outside_the_backtest_population_are_marked_with_a_reason():
+    assert webapi.backtest_driver("Suzuka", "7", set())["reason"].startswith("ran soft tyres")
+    assert "time penalty" in webapi.backtest_driver("Monza", "12", set())["reason"]
+    ver = webapi.backtest_driver("Suzuka", "1", set())
+    assert ver["in_backtest"] and ver["v1"]["n_splits"] > 0 and "v2" in ver
+    assert webapi.backtest_driver("Zandvoort", "1", set()) is None
+    detail = {d["acronym"]: d for d in webapi.race_detail(SUZUKA)["drivers"]}
+    assert not detail["DOO"]["backtest"]["in_backtest"] and detail["VER"]["backtest"]["in_backtest"]
+
+
+def test_every_usable_race_has_a_cached_track_outline():
+    for r in webapi.races_summary():
+        if r["usable"]:
+            pts = webapi.track(r["key"])
+            assert pts and 200 < len(pts) < 500 and all(len(p) == 2 for p in pts)
