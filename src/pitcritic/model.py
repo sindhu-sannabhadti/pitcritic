@@ -55,11 +55,18 @@ def is_legal(strategy: Strategy, n_laps: int, rules: Rules) -> bool:
     return not (rules.require_two_compounds and len({c for c, _ in strategy}) < 2)
 
 
-def simulate_race(model, strategy: Strategy) -> float:
-    """Total race time in seconds; `model` needs .lap_time(lap, compound, age) and .pit_loss."""
+def simulate_race(model, strategy: Strategy, start_ages: tuple[int, ...] | None = None) -> float:
+    """Total race time in seconds; `model` needs .lap_time(lap, compound, age) and .pit_loss.
+
+    start_ages[i] is the number of laps already on stint i's tyres (0 = fresh), so its first lap
+    has age start_ages[i] + 1. Omitted means every stint starts fresh.
+    """
+    if start_ages is not None and len(start_ages) != len(strategy):
+        raise ValueError("start_ages must have one entry per stint")
     total, lap = 0.0, 0
-    for compound, n in strategy:
-        for age in range(1, n + 1):
+    for i, (compound, n) in enumerate(strategy):
+        used = start_ages[i] if start_ages is not None else 0
+        for age in range(used + 1, used + n + 1):
             lap += 1
             total += model.lap_time(lap, compound, age)
     return total + model.pit_loss * (len(strategy) - 1)
