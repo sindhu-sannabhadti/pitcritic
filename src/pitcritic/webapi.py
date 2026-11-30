@@ -4,6 +4,7 @@ The UI model is fitted on ALL laps of the chosen race, so its "predicted vs offi
 in-sample. They are not the held-out backtest (see results/).
 """
 
+import json
 import tomllib
 from dataclasses import dataclass, replace
 from functools import cache
@@ -22,12 +23,63 @@ RULES = {"min_stint": 5, "max_stops": 3, "require_two_compounds": True}
 NEUTRAL_UNRELIABLE = 0.10
 CONFIG = tomllib.loads((Path(__file__).resolve().parents[2] / "backtest_threshold.toml").read_text())
 ROLE = {r["name"]: tier for tier in ("gated_race", "reported_race", "expected_failure") for r in CONFIG[tier]}
+RESULTS = Path(__file__).resolve().parents[2] / "results"
+RACE_TOML = {r["name"]: r for tier in ("gated_race", "reported_race", "expected_failure") for r in CONFIG[tier]}
+METHOD = "first_stint_median"
 ROLE_LABEL = {"gated_race": "gated in the backtest", "reported_race": "backtest: reported, not gated",
               "expected_failure": "backtest: expected failure"}
 
 
 class UserError(ValueError):
     pass
+
+
+@cache
+def _results(name: str) -> dict | None:
+    path = RESULTS / name
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def backtest_info(race_name: str) -> dict | None:
+    """Pre-registered v1 and post-hoc v2 held-out results for a race, from the committed results files."""
+    v1, v2 = _results("backtest.json"), _results("backtest_v2.json")
+    if v1 is None or race_name not in v1["races"]:
+        return None
+    tier = v1["races"][race_name]["tier"]
+    limit = v1["races"][race_name]["limit_s"]
+    worst_cap = CONFIG["pass_rule"]["worst_driver_s"]
+    out = {"tier": ROLE_LABEL[tier], "gated": tier == "gated_race", "limit_s": limit, "worst_cap_s": worst_cap,
+           "overall_v1_verdict": "PASS" if v1["gated_verdict_pass"] else "FAIL"}
+    for label, res in (("v1", v1), ("v2", v2)):
+        if res is not None:
+            sm = res["races"][race_name]["summary"][METHOD]
+            out[label] = {"median": sm["median_of_split_medians"], "worst": sm["median_of_split_worst"],
+                          "passes_median": sm["passes_median"], "passes_worst": sm["passes_worst"]}
+    return out
+
+
+def backtest_driver(race_name: str, driver: str, official_driver_numbers: set[str]) -> dict | None:
+    """Was this driver in the backtest population, and if so their pooled held-out error (predicted - official)."""
+    cfg = RACE_TOML.get(race_name)
+    if cfg is None:
+        return None
+    if driver in cfg["population"]:
+        out = {"in_backtest": True}
+        for label, name in (("v1", "backtest.json"), ("v2", "backtest_v2.json")):
+            res = _results(name)
+            if res is not None:
+                pd = res["races"][race_name]["summary"][METHOD]["per_driver"][driver]
+                out[label] = {"median_signed": pd["median_signed"], "median_abs": pd["median_abs"], "n_splits": pd["n_splits"]}
+        return out
+    if driver in cfg["excluded_penalised"]:
+        reason = "time penalty in the official result"
+    elif driver in cfg["excluded_no_fitted_curve"]:
+        reason = "ran " + ", ".join(c.lower() for c in cfg["excluded_no_fitted_curve"][driver]) + " tyres: too few clean laps to fit a curve"
+    elif driver in cfg["excluded_few_calibration_laps"]:
+        reason = "too few clean first-stint laps to calibrate pace"
+    else:
+        reason = "not in the backtest population"
+    return {"in_backtest": False, "reason": reason}
 
 
 def _rules(r: "RaceData") -> Rules:
@@ -154,7 +206,7 @@ def race_detail(key: int) -> dict:
     drivers = []
     for d, o in sorted(r.official.items(), key=lambda kv: kv[1].time):
         reason = unsupported(r, d)
-        entry = {"number": d, **r.drivers[d], "official": o.time, "penalised": o.penalised,
+        entry = {"number": d, **r.drivers[d], "backtest": backtest_driver(r.name, d, set(r.official)), "official": o.time, "penalised": o.penalised,
                  "strategy": r.strategies[d], "start_ages": r.start_ages[d], "unsupported": reason,
                  "laps": r.lap_rows[d]}
         if reason is None:
@@ -167,7 +219,13 @@ def race_detail(key: int) -> dict:
         "lap1_penalty": r.penalty, "neutral_laps": sorted(r.sc | r.vsc), "wet": r.wet,
         "unreliable": frac > NEUTRAL_UNRELIABLE or r.wet, "role": ROLE_LABEL.get(ROLE.get(r.name, ""), ""),
         "rules": RULES, "base": m.base, "deg": m.deg, "drivers": drivers,
+        "backtest": backtest_info(r.name), "track": track(key),
     }
+
+
+def track(key: int) -> list[list[int]] | None:
+    path = openf1.DATA / str(key) / "track.json"
+    return json.loads(path.read_text()) if path.exists() else None
 
 
 def parse_plan(text: str) -> Strategy:
