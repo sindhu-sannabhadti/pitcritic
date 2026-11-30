@@ -160,3 +160,16 @@ def _pit_loss(df: pd.DataFrame, in_laps: set, neutral: set[int], model: Model) -
         pred = m.lap_time(lap, a["compound"], int(a["age"])) + m.lap_time(lap + 1, b["compound"], int(b["age"]))
         excess.append(float(a["time"] + b["time"] - pred))
     return (statistics.median(excess) if excess else float("nan")), len(excess)
+
+
+def lap1_penalty(df: pd.DataFrame, pits: list[dict], neutral: set[int], train: set[str]) -> float:
+    """Median over `train` drivers of (lap-1 time - that driver's median clean first-stint lap)."""
+    excess = []
+    for d in sorted(train, key=int):
+        lap1 = df[(df["driver"] == d) & (df["lap"] == 1)]["time"]
+        first = calibration_laps(df, pits, neutral, train, d)["time"]
+        if len(lap1) and len(first):
+            excess.append(float(lap1.iloc[0] - first.median()))
+    if not excess:
+        raise ValueError("no training driver has both a lap-1 time and clean first-stint laps")
+    return float(np.median(excess))

@@ -33,3 +33,15 @@ def test_only_first_stint_laps_with_no_in_laps_feed_the_offset():
     assert set(laps["stint"]) == {1}
     assert 9 not in set(laps["lap"]) and 1 not in set(laps["lap"])
     assert len(laps) == 7
+
+
+def test_lap1_penalty_is_the_training_median_of_lap1_minus_first_stint_median():
+    from pitcritic.fit import lap1_penalty
+
+    rows = []
+    for driver, lap1 in (("1", 97.0), ("2", 98.0), ("3", 99.0)):
+        rows.append((driver, 1, lap1, False, "MEDIUM", 1, 1))
+        rows += [(driver, lap, 90.0, False, "MEDIUM", lap, 1) for lap in range(2, 12)]
+    rows.append(("9", 1, 130.0, False, "MEDIUM", 1, 1))  # held-out driver: must not move the estimate
+    rows += [("9", lap, 90.0, False, "MEDIUM", lap, 1) for lap in range(2, 12)]
+    assert lap1_penalty(frame(rows), [], set(), {"1", "2", "3"}) == pytest.approx(8.0)
