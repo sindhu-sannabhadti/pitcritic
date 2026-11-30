@@ -52,3 +52,14 @@ def test_every_held_out_compound_is_fitted_in_every_split():
             train, test = split(pop.drivers, seed)
             fitted = set(fitted_compounds(clean_laps(key, set(train))))
             assert {c for d in test for c, _ in strategies[d]} <= fitted
+
+
+def test_interlagos_few_calibration_laps_rule():
+    pop = build_population(9869)
+    assert pop.few_calibration_laps == ("1", "22", "31")
+    assert not set(pop.few_calibration_laps) & set(pop.drivers)
+
+
+def test_gated_races_lose_no_driver_to_the_calibration_rule():
+    for key in (SUZUKA, MONZA, SHANGHAI):
+        assert build_population(key).few_calibration_laps == ()

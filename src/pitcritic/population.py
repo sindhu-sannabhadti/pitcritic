@@ -4,7 +4,9 @@ A driver is in the population only if, in order:
   1. lead-lap finisher with an official duration and a complete set of lap times,
   2. not flagged penalised (official time = lap sum within PENALTY_GAP_S),
   3. every stint has a tyre_age_at_start value,
-  4. every compound in their real strategy has a fitted curve. A compound has one only if it has at
+  4. at least MIN_CALIBRATION_LAPS structurally clean first-stint laps (lap 1, in/out and neutralised laps
+     and non-dry compounds excluded), so a held-out driver's pace can be calibrated from the first stint,
+  5. every compound in their real strategy has a fitted curve. A compound has one only if it has at
      least MIN_COMPOUND_LAPS clean laps in the training half of EVERY seeded split of the remaining
      drivers. Removing a driver changes the splits, so this is repeated to a fixed point.
 Laps of drivers outside the population are used in neither fit nor test.
@@ -15,11 +17,12 @@ from math import ceil
 
 import numpy as np
 
-from pitcritic.fit import DRY, clean_laps, fitted_compounds
+from pitcritic.fit import DRY, _tidy, clean_laps, first_stint_laps, fitted_compounds
 from pitcritic.official import official_results
 from pitcritic.strategy import real_start_ages, real_strategies
 
 SEEDS = tuple(range(20))
+MIN_CALIBRATION_LAPS = 5
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,7 @@ class Population:
     drivers: tuple[str, ...]
     penalised: tuple[str, ...]
     missing_start_age: tuple[str, ...]
+    few_calibration_laps: tuple[str, ...]
     no_fitted_curve: dict[str, tuple[str, ...]]  # driver -> compounds without a curve
     n_official: int
 
@@ -39,6 +43,9 @@ def build_population(session_key: int) -> Population:
     pool = [o.driver for o in official if not o.penalised]
     missing = tuple(sorted((d for d in pool if any(a is None for a in ages[d])), key=int))
     pool = [d for d in pool if d not in missing]
+    df, pits, neutral = _tidy(session_key)
+    few = tuple(sorted((d for d in pool if len(first_stint_laps(df, pits, neutral, d)) < MIN_CALIBRATION_LAPS), key=int))
+    pool = [d for d in pool if d not in few]
 
     no_curve: dict[str, tuple[str, ...]] = {}
     while True:
@@ -56,6 +63,7 @@ def build_population(session_key: int) -> Population:
         drivers=tuple(sorted(pool, key=int)),
         penalised=penalised,
         missing_start_age=missing,
+        few_calibration_laps=few,
         no_fitted_curve=dict(sorted(no_curve.items(), key=lambda kv: int(kv[0]))),
         n_official=len(official),
     )
