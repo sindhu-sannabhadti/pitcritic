@@ -23,12 +23,13 @@ require_two_compounds = true
 # Out-of-sample: the degradation model is fitted on training drivers only and scored on the others.
 seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
 split = "drivers sorted by number; np.random.default_rng(seed).permutation; first ceil(n/2) train, rest held out"
-gated_pace_method = "first_stint_calibration"
-# A held-out driver's pace offset = mean of (observed - curve-without-offset) over that driver's clean
-# laps in their FIRST STINT ONLY, with tyre ages taken from OpenF1 tyre_age_at_start. No lap after the
-# first stint may feed the offset.
-diagnostic_pace_method = "zero_offset"
-# Method (a), zero offset, is run and reported but never gated.
+gated_pace_method = "first_stint_median"
+# A held-out driver's pace offset = MEDIAN of (observed - training curve without offset) over that
+# driver's clean laps in their FIRST STINT ONLY, with tyre ages from OpenF1 tyre_age_at_start. No lap
+# after the first stint may feed the offset.
+diagnostic_pace_methods = ["first_stint_mean", "zero_offset"]
+# Both are run and reported but never gated. first_stint_mean = mean instead of median;
+# zero_offset = the training-average driver.
 start_ages = "OpenF1 stints[].tyre_age_at_start; used by simulate_race(start_ages=...) for every driver"
 
 [population_rules]
@@ -36,9 +37,16 @@ start_ages = "OpenF1 stints[].tyre_age_at_start; used by simulate_race(start_age
 rule_1 = "lead-lap finisher with an official duration and a complete set of lap times"
 rule_2 = "not penalised: |sum of lap times - official duration| <= 2.0 s"
 rule_3 = "every stint has a tyre_age_at_start value"
-rule_4 = "every compound in the real strategy has a fitted curve: at least 30 clean laps in the training half of EVERY seeded split, repeated to a fixed point"
+rule_4 = "at least 5 structurally clean first-stint laps (lap 1, in/out laps, SC/VSC laps and the lap after, and non-dry compounds excluded), so the driver's pace can be calibrated"
+rule_5 = "every compound in the real strategy has a fitted curve: at least 30 clean laps in the training half of EVERY seeded split, repeated to a fixed point"
 laps_outside_population = "used in neither fit nor test"
 no_driver_excluded_after_results = true
+
+[calibration]
+min_clean_first_stint_laps = 5
+# Clean = lap > 1, not an in/out lap, not neutralised (SC/VSC and the lap after), dry compound, and at
+# most slow_lap_limit x the fastest clean lap of the TRAINING drivers. A driver below the minimum on
+# the structural criteria is excluded by rule_4 and listed by number as excluded_few_calibration_laps.
 
 [fit_policy]
 # As implemented at gaps_measured_at_commit (fit.py): placeholders pending owner sign-off, frozen here.
@@ -61,6 +69,21 @@ expected_failure = ["Interlagos"]
 excluded_races = "Montreal: OpenF1 stints disagree with pit records for all 20 drivers and the race ended under safety car (laps 67-70)."
 neutral_period_races = "Races with safety-car or VSC laps are not gated: the simulator has green-flag lap times only. Safety-car handling is a stretch goal."
 
+[screening_note]
+# Not screened: 2025 races other than the seven examined below were NOT checked against the criteria zero neutral laps, at
+# least 12 eligible drivers, gap of at least 8 s, no compound failing the 30-lap rule, clean stint
+# data. Only three races are gated, the bottom of the proposal's 3 to 5 range, and the writeup states
+# that. What was done: every 2025 race was audited for neutralised laps, stint consistency, wet
+# running and finisher counts, and the zero-neutral-lap races (Shanghai, Suzuka, Spa, Hungaroring,
+# Monza, Singapore, Yas Marina) were examined; Spa was dropped for rain and a red flag. That was not
+# an application of the criteria above. By those criteria Monza (9 eligible drivers) would not have
+# qualified; it is gated because it was chosen earlier, before they were written.
+
+[run_policy]
+# The backtest is run once. It writes results/backtest.json and refuses to overwrite it. A rerun needs
+# an explicit reason, appended to results/run_log.md with the code commit, and any model change
+# between runs must be logged there before the rerun.
+
 [neutral_cost_s]
 # Field-median excess lap time over neutralised and restart laps, per driver: invisible to the simulator.
 Mexico_City = 23.6
@@ -78,6 +101,7 @@ limit_s = 10.000  # min(median_cap_s, |stop_gap_s|)
 n_official_lead_lap_finishers = 19
 excluded_penalised = []
 excluded_missing_start_age = []
+excluded_few_calibration_laps = []
 excluded_no_fitted_curve = { "7" = ["SOFT"], "30" = ["SOFT"], "55" = ["SOFT"] }
 population = ["1", "4", "5", "6", "10", "12", "14", "16", "22", "23", "27", "31", "44", "63", "81", "87"]
 population_size = 16
@@ -92,6 +116,7 @@ limit_s = 10.000  # min(median_cap_s, |stop_gap_s|)
 n_official_lead_lap_finishers = 14
 excluded_penalised = ["12", "87"]
 excluded_missing_start_age = []
+excluded_few_calibration_laps = []
 excluded_no_fitted_curve = { "4" = ["SOFT"], "30" = ["SOFT"], "81" = ["SOFT"] }
 population = ["1", "5", "6", "16", "22", "23", "44", "55", "63"]
 population_size = 9
@@ -106,6 +131,7 @@ limit_s = 9.558  # min(median_cap_s, |stop_gap_s|)
 n_official_lead_lap_finishers = 13
 excluded_penalised = ["7"]
 excluded_missing_start_age = []
+excluded_few_calibration_laps = []
 excluded_no_fitted_curve = {}
 population = ["1", "4", "6", "12", "18", "23", "30", "31", "55", "63", "81", "87"]
 population_size = 12
@@ -120,6 +146,7 @@ limit_s = 8.839  # min(median_cap_s, |stop_gap_s|)
 n_official_lead_lap_finishers = 9
 excluded_penalised = ["44"]
 excluded_missing_start_age = []
+excluded_few_calibration_laps = []
 excluded_no_fitted_curve = { "1" = ["SOFT"], "14" = ["SOFT"] }
 population = ["4", "12", "16", "63", "81", "87"]
 population_size = 6
@@ -136,6 +163,7 @@ limit_s = 0.270  # min(median_cap_s, |stop_gap_s|)
 n_official_lead_lap_finishers = 9
 excluded_penalised = ["16"]
 excluded_missing_start_age = []
+excluded_few_calibration_laps = []
 excluded_no_fitted_curve = {}
 population = ["1", "4", "5", "14", "18", "30", "63", "81"]
 population_size = 8
@@ -152,6 +180,7 @@ limit_s = 4.326  # min(median_cap_s, |stop_gap_s|)
 n_official_lead_lap_finishers = 16
 excluded_penalised = ["18", "23", "87"]
 excluded_missing_start_age = []
+excluded_few_calibration_laps = []
 excluded_no_fitted_curve = { "27" = ["SOFT"], "44" = ["SOFT"] }
 population = ["1", "4", "5", "12", "14", "16", "22", "31", "55", "63", "81"]
 population_size = 11
@@ -168,7 +197,8 @@ limit_s = 8.157  # min(median_cap_s, |stop_gap_s|)
 n_official_lead_lap_finishers = 17
 excluded_penalised = []
 excluded_missing_start_age = []
-excluded_no_fitted_curve = { "1" = ["HARD"], "14" = ["HARD"], "18" = ["HARD"], "22" = ["HARD"], "31" = ["HARD"] }
+excluded_few_calibration_laps = ["1", "22", "31"]
+excluded_no_fitted_curve = { "14" = ["HARD"], "18" = ["HARD"] }
 population = ["4", "6", "10", "12", "23", "27", "30", "43", "55", "63", "81", "87"]
 population_size = 12
 train_size = 6
