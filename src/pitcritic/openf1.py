@@ -2,6 +2,7 @@
 
 import json
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -55,5 +56,21 @@ def starting_grid(session_key: int, year: int = 2025) -> list[dict]:
         rows = [r for r in _get("starting_grid", {"meeting_key": meeting}) if r["session_key"] == quali[0]["session_key"]]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(rows))
+        time.sleep(0.5)
+    return json.loads(path.read_text())
+
+
+def track_outline(session_key: int, driver: int, lap_start: str, lap_seconds: float) -> list[list[int]]:
+    """[[x, y], ...] car positions over one lap, cached. The first point is at the start/finish line."""
+    path = DATA / str(session_key) / "track.json"
+    if not path.exists():
+        t0 = datetime.fromisoformat(lap_start)
+        fmt = lambda t: t.strftime("%Y-%m-%dT%H:%M:%S.%f") + "+00:00"
+        rows = _get("location", {
+            "session_key": session_key, "driver_number": driver,
+            "date>": fmt(t0), "date<": fmt(t0 + timedelta(seconds=lap_seconds)),
+        })
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps([[r["x"], r["y"]] for r in rows]))
         time.sleep(0.5)
     return json.loads(path.read_text())
