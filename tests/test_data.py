@@ -55,3 +55,10 @@ def test_fit_and_simulator_share_the_age_convention():
 def test_no_missing_start_ages_in_scoped_races():
     for key in (SUZUKA, MONZA, YAS, INTERLAGOS):
         assert all(a is not None for ages in real_start_ages(key).values() for a in ages)
+
+
+def test_starting_grid_uses_the_race_weekend_qualifying_session():
+    # Shanghai is a sprint weekend: the Sunday grid must come from Qualifying, not Sprint Qualifying.
+    grid = openf1.starting_grid(9998)
+    assert sorted(r["position"] for r in grid) == list(range(1, 21))
+    assert min(grid, key=lambda r: r["position"])["driver_number"] == 81

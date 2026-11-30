@@ -41,3 +41,19 @@ def load(session_key: int, endpoint: str) -> list[dict]:
         path.write_text(json.dumps(rows))
         time.sleep(0.5)
     return json.loads(path.read_text())
+
+
+def starting_grid(session_key: int, year: int = 2025) -> list[dict]:
+    """Qualifying order for a race: the meeting's "Qualifying" session, not Sprint Qualifying.
+
+    Excludes grid penalties and pit-lane starts.
+    """
+    path = DATA / str(session_key) / "starting_grid.json"
+    if not path.exists():
+        meeting = next(s["meeting_key"] for s in race_sessions(year) if s["session_key"] == session_key)
+        quali = _get("sessions", {"meeting_key": meeting, "session_name": "Qualifying"})
+        rows = [r for r in _get("starting_grid", {"meeting_key": meeting}) if r["session_key"] == quali[0]["session_key"]]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(rows))
+        time.sleep(0.5)
+    return json.loads(path.read_text())
