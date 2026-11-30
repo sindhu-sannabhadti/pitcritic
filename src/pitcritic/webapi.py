@@ -5,6 +5,7 @@ in-sample. They are not the held-out backtest (see results/).
 """
 
 import json
+import math
 import tomllib
 from dataclasses import dataclass, replace
 from functools import cache
@@ -20,14 +21,15 @@ from pitcritic.strategy import InconsistentStints, real_start_ages, real_strateg
 
 YEAR = 2025
 RULES = {"min_stint": 5, "max_stops": 3, "require_two_compounds": True}
-NEUTRAL_UNRELIABLE = 0.10
+NEUTRAL_UNRELIABLE = 0.0  # any safety-car/VSC lap makes the green-flag model unreliable
 CONFIG = tomllib.loads((Path(__file__).resolve().parents[2] / "backtest_threshold.toml").read_text())
 ROLE = {r["name"]: tier for tier in ("gated_race", "reported_race", "expected_failure") for r in CONFIG[tier]}
 RESULTS = Path(__file__).resolve().parents[2] / "results"
 RACE_TOML = {r["name"]: r for tier in ("gated_race", "reported_race", "expected_failure") for r in CONFIG[tier]}
+TOML_NAME = {r["session_key"]: r["name"] for r in RACE_TOML.values()}
 METHOD = "first_stint_median"
-ROLE_LABEL = {"gated_race": "gated in the backtest", "reported_race": "backtest: reported, not gated",
-              "expected_failure": "backtest: expected failure"}
+ROLE_LABEL = {"gated_race": "counts toward the backtest verdict", "reported_race": "backtest: reported only",
+              "expected_failure": "backtest: expected to fail (safety cars)"}
 
 
 class UserError(ValueError):
@@ -119,9 +121,9 @@ def races_summary() -> list[dict]:
             laps = max(o.laps for o in official)
             sc, vsc, reds = neutralised_laps(openf1.load(sk, "race_control"), laps)
         except InconsistentStints:
-            item.update(usable=False, notes=["OpenF1 stint data disagrees with pit records"])
+            item.update(usable=False, notes=["unavailable: tyre-stint data contradicts pit-stop records"])
         except ValueError:
-            item.update(usable=False, notes=["no usable official results"])
+            item.update(usable=False, notes=["unavailable: no usable official results"])
         else:
             frac = len(sc | vsc) / laps
             if frac > NEUTRAL_UNRELIABLE:
@@ -130,8 +132,12 @@ def races_summary() -> list[dict]:
                 item["notes"].append("wet running: advice unreliable")
             if reds:
                 item["notes"].append("red flag")
-            if name in ROLE:
-                item["notes"].append(ROLE_LABEL[ROLE[name]])
+            if sk in TOML_NAME:
+                item["notes"].append(ROLE_LABEL[ROLE[TOML_NAME[sk]]])
+            try:
+                race(sk)
+            except (UserError, ValueError) as e:
+                item.update(usable=False, notes=[f"unavailable: {e}"])
         out.append(item)
     return out
 
@@ -147,6 +153,8 @@ def race(key: int) -> RaceData:
     strategies, ages = real_strategies(key), real_start_ages(key)
     df, pits, neutral = _tidy(key)
     fit = fit_race(key)
+    if math.isnan(fit.model.pit_loss):
+        raise UserError("pit loss could not be measured (no dry-tyre stops to learn from)")
     try:
         penalty = lap1_penalty(df, pits, neutral, set(fit.model.driver_offsets))
     except ValueError:
@@ -188,6 +196,19 @@ def unsupported(r: RaceData, driver: str) -> str | None:
     return None
 
 
+def extrapolation_warnings(r: RaceData, strategy: Strategy) -> list[str]:
+    """Stints longer than anyone actually ran that compound in this race: the fitted curve is extrapolating."""
+    longest: dict[str, int] = {}
+    for strat in r.strategies.values():
+        for c, n in strat:
+            longest[c] = max(longest.get(c, 0), n)
+    return [
+        f"{c.lower()} for {n} laps, but " + (f"nobody ran {c.lower()} for more than {longest[c]} laps" if c in longest else f"nobody ran {c.lower()}")
+        + " in this race, so this relies on extrapolating the tyre curve"
+        for c, n in strategy if n > longest.get(c, 0)
+    ]
+
+
 def plan_laps(model: Model, strategy: Strategy, start_ages: tuple[int, ...] | None = None) -> list[list]:
     """Model lap times [[lap, seconds, compound]], lap-1 penalty included."""
     out, lap = [], 0
@@ -206,7 +227,7 @@ def race_detail(key: int) -> dict:
     drivers = []
     for d, o in sorted(r.official.items(), key=lambda kv: kv[1].time):
         reason = unsupported(r, d)
-        entry = {"number": d, **r.drivers[d], "backtest": backtest_driver(r.name, d, set(r.official)), "official": o.time, "penalised": o.penalised,
+        entry = {"number": d, **r.drivers[d], "backtest": backtest_driver(TOML_NAME.get(key, ""), d, set(r.official)), "official": o.time, "penalised": o.penalised,
                  "strategy": r.strategies[d], "start_ages": r.start_ages[d], "unsupported": reason,
                  "laps": r.lap_rows[d]}
         if reason is None:
@@ -217,9 +238,9 @@ def race_detail(key: int) -> dict:
     return {
         "key": key, "name": r.name, "laps": r.laps, "compounds": list(m.base), "pit_loss": m.pit_loss,
         "lap1_penalty": r.penalty, "neutral_laps": sorted(r.sc | r.vsc), "wet": r.wet,
-        "unreliable": frac > NEUTRAL_UNRELIABLE or r.wet, "role": ROLE_LABEL.get(ROLE.get(r.name, ""), ""),
+        "unreliable": frac > NEUTRAL_UNRELIABLE or r.wet, "role": ROLE_LABEL.get(ROLE.get(TOML_NAME.get(key, ""), ""), ""),
         "rules": RULES, "base": m.base, "deg": m.deg, "drivers": drivers,
-        "backtest": backtest_info(r.name), "track": track(key),
+        "backtest": backtest_info(TOML_NAME.get(key, "")), "track": track(key),
     }
 
 
@@ -251,7 +272,8 @@ def simulate(key: int, driver: str, plan: str, lap1: bool = True) -> dict:
     rules = _rules(r)
     return {"total": simulate_race(model, strategy), "laps": plan_laps(model, strategy),
             "pit_laps": [sum(n for _, n in strategy[: i + 1]) for i in range(len(strategy) - 1)],
-            "within_optimizer_rules": is_legal(strategy, r.laps, rules)}
+            "within_optimizer_rules": is_legal(strategy, r.laps, rules),
+            "warnings": extrapolation_warnings(r, strategy)}
 
 
 def optimize(key: int, driver: str, lap1: bool = True) -> dict:
@@ -260,4 +282,5 @@ def optimize(key: int, driver: str, lap1: bool = True) -> dict:
     rules = _rules(r)
     _, plan = dp_optimize(model, r.laps, rules)
     return {"plan": plan, "total": simulate_race(model, plan), "laps": plan_laps(model, plan),
-            "pit_laps": [sum(n for _, n in plan[: i + 1]) for i in range(len(plan) - 1)]}
+            "pit_laps": [sum(n for _, n in plan[: i + 1]) for i in range(len(plan) - 1)],
+            "warnings": extrapolation_warnings(r, plan)}
