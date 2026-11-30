@@ -43,3 +43,32 @@ def test_used_start_stint_matches_hand_calculation():
 def test_start_ages_length_is_checked():
     with pytest.raises(ValueError):
         simulate_race(MODEL, (("MEDIUM", 3), ("HARD", 2)), (0,))
+
+
+def test_lap1_penalty_zero_reproduces_old_results_and_nonzero_adds_it_once():
+    from dataclasses import replace
+
+    rng = np.random.default_rng(1)
+    for _ in range(50):
+        k = int(rng.integers(1, 5))
+        strategy = tuple((str(rng.choice(["MEDIUM", "HARD"])), int(rng.integers(1, 30))) for _ in range(k))
+        assert simulate_race(replace(MODEL, lap1_penalty=0.0), strategy) == simulate_race(MODEL, strategy)
+        assert simulate_race(replace(MODEL, lap1_penalty=7.0), strategy) == pytest.approx(simulate_race(MODEL, strategy) + 7.0)
+
+
+def test_lap1_penalty_hand_calculation_with_a_used_start_stint():
+    from dataclasses import replace
+
+    strategy = (("MEDIUM", 3), ("HARD", 2))
+    assert simulate_race(replace(MODEL, lap1_penalty=6.5), strategy, (0, 4)) == pytest.approx(270.30 + 182.10 + 22.0 + 6.5)
+
+
+def test_optimizer_plan_is_unchanged_by_the_lap1_penalty():
+    from dataclasses import replace
+
+    from pitcritic.optimize import dp_optimize
+
+    rules = Rules(compounds=("MEDIUM", "HARD"), min_stint=5, max_stops=2)
+    base_cost, base_plan = dp_optimize(MODEL, 30, rules)
+    cost, plan = dp_optimize(replace(MODEL, lap1_penalty=7.0), 30, rules)
+    assert plan == base_plan and cost == base_cost

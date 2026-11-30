@@ -34,6 +34,7 @@ class Model:
     pit_loss: float
     offset: float = 0.0
     driver_offsets: dict[str, float] = field(default_factory=dict)
+    lap1_penalty: float = 0.0
 
     def lap_time(self, lap: int, compound: str, age: int) -> float:
         return self.base[compound] + self.deg[compound] * age + self.fuel * lap + self.offset
@@ -59,7 +60,8 @@ def simulate_race(model, strategy: Strategy, start_ages: tuple[int, ...] | None 
     """Total race time in seconds; `model` needs .lap_time(lap, compound, age) and .pit_loss.
 
     start_ages[i] is the number of laps already on stint i's tyres (0 = fresh), so its first lap
-    has age start_ages[i] + 1. Omitted means every stint starts fresh.
+    has age start_ages[i] + 1. Omitted means every stint starts fresh. model.lap1_penalty (default 0) is
+    added once for the standing start; it shifts every strategy equally, so the optimizer ignores it.
     """
     if start_ages is not None and len(start_ages) != len(strategy):
         raise ValueError("start_ages must have one entry per stint")
@@ -69,4 +71,4 @@ def simulate_race(model, strategy: Strategy, start_ages: tuple[int, ...] | None 
         for age in range(used + 1, used + n + 1):
             lap += 1
             total += model.lap_time(lap, compound, age)
-    return total + model.pit_loss * (len(strategy) - 1)
+    return total + model.pit_loss * (len(strategy) - 1) + getattr(model, "lap1_penalty", 0.0)
