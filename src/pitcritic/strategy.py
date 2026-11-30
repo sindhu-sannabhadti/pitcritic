@@ -28,3 +28,17 @@ def real_strategies(session_key: int) -> dict[str, Strategy]:
             )
         out[str(d)] = tuple((s["compound"], s["lap_end"] - s["lap_start"] + 1) for s in ss)
     return out
+
+
+def real_start_ages(session_key: int) -> dict[str, tuple[int | None, ...]]:
+    """driver number (str) -> laps already on each stint's tyres, from OpenF1 `tyre_age_at_start`.
+
+    An entry is None if OpenF1 has no value; the backtest population excludes such drivers.
+    """
+    stints = defaultdict(list)
+    for s in openf1.load(session_key, "stints"):
+        stints[str(s["driver_number"])].append(s)
+    return {
+        d: tuple(s["tyre_age_at_start"] for s in sorted(ss, key=lambda s: s["stint_number"]))
+        for d, ss in stints.items()
+    }
