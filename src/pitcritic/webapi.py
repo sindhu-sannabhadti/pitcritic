@@ -34,6 +34,14 @@ ROLE_LABEL = {"gated_race": "counts toward the backtest verdict", "reported_race
               "expected_failure": "backtest: expected to fail (safety cars)"}
 
 
+# OpenF1 has no nationality (country_code is null for every 2025 driver), so this is typed by hand.
+COUNTRY = {
+    "ALB": "THA", "ALO": "ESP", "ANT": "ITA", "BEA": "GBR", "BOR": "BRA", "COL": "ARG", "DOO": "AUS",
+    "GAS": "FRA", "HAD": "FRA", "HAM": "GBR", "HUL": "GER", "LAW": "NZL", "LEC": "MON", "NOR": "GBR",
+    "OCO": "FRA", "PIA": "AUS", "RUS": "GBR", "SAI": "ESP", "STR": "CAN", "TSU": "JPN", "VER": "NED",
+}
+
+
 class UserError(ValueError):
     pass
 
@@ -194,8 +202,16 @@ def race(key: int) -> RaceData:
             kinds.append(2 if lap in sc | vsc else 1 if (d, lap) in pit_related or lap == 1 else 0 if (d, lap) in clean else 1)
         lap_rows[d] = [[int(lap), round(float(t), 3), c, k] for lap, t, c, k in
                        zip(rows["lap"], rows["time"], rows["compound"], kinds, strict=True)]
-    drivers = {d: {"acronym": info.get(d, {}).get("name_acronym", d), "team": info.get(d, {}).get("team_name", "")}
-               for d in official}
+    drivers = {
+        d: {
+            "acronym": info.get(d, {}).get("name_acronym", d),
+            "name": (info.get(d, {}).get("full_name") or d).title(),
+            "team": info.get(d, {}).get("team_name", ""),
+            "colour": "#" + (info.get(d, {}).get("team_colour") or "888888"),
+            "country": COUNTRY.get(info.get(d, {}).get("name_acronym", ""), ""),
+        }
+        for d in official
+    }
     return RaceData(key, sess["circuit_short_name"], laps, sc, vsc, any(x["compound"] in WET for x in openf1.load(key, "stints")),
                     official, strategies, ages, fit, penalty, drivers, lap_rows,
                     neutral_time_cost(key, laps, sc, vsc))
