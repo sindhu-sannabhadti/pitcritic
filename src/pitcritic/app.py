@@ -49,9 +49,14 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path in ("/", "/index.html"):
             return self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
-        if url.path.startswith("/fonts/"):
+        if url.path.startswith("/fonts/") and url.path.count("/") <= 2:
             font = (STATIC / "fonts" / Path(url.path).name).resolve()
             if font.parent != (STATIC / "fonts").resolve() or font.suffix != ".ttf" or not font.is_file():
+                return self._send(404, b"not found", "text/plain")
+            return self._send(200, font.read_bytes(), "font/ttf")
+        if url.path == "/fonts/local/Formula1-Bold.ttf":
+            font = STATIC / "fonts" / "local" / "Formula1-Bold.ttf"
+            if not font.is_file():
                 return self._send(404, b"not found", "text/plain")
             return self._send(200, font.read_bytes(), "font/ttf")
         if not url.path.startswith("/api/"):

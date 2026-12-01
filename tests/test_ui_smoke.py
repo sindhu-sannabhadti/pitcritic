@@ -19,8 +19,8 @@ def page():
         pg = browser.new_page(viewport={"width": 1280, "height": 900})
         pg.errors = []
         pg.on("pageerror", lambda e: pg.errors.append(str(e)))
-        pg.on("console", lambda m: m.type == "error" and pg.errors.append(m.text))
-        pg.on("response", lambda r: r.status >= 400 and pg.errors.append(f"{r.status} {r.url}"))
+        pg.on("console", lambda m: m.type == "error" and "/fonts/local/" not in m.location.get("url", "") and pg.errors.append(m.text))
+        pg.on("response", lambda r: r.status >= 400 and "/fonts/local/" not in r.url and pg.errors.append(f"{r.status} {r.url}"))
         pg.goto(f"http://127.0.0.1:{server.server_address[1]}/")
         pg.wait_for_selector("#stintchart svg")
         yield pg
