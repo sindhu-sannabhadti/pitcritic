@@ -80,3 +80,11 @@ def test_driver_card_shows_team_colour_and_a_correctly_sized_flag(page):
     small = page.eval_on_selector("#plantitle svg.flag", "e => e.getBoundingClientRect().width")
     assert small < 30
     assert page.eval_on_selector_all("#stintchart svg.flag", "els => els.length") == 19
+
+
+def test_titillium_web_is_bundled_and_applied_and_f1_font_is_only_a_local_option(page):
+    assert page.evaluate("document.fonts.ready.then(() => [...document.fonts].some(f => f.family.includes('Titillium') && f.status === 'loaded'))")
+    assert "Titillium Web" in page.evaluate("getComputedStyle(document.body).fontFamily")
+    h1 = page.evaluate("getComputedStyle(document.querySelector('h1')).fontFamily")
+    assert h1.index("Formula1") < h1.index("Titillium Web")
+    assert page.errors == []
