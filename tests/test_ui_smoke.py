@@ -69,3 +69,14 @@ def test_status_chips_are_on_top_and_full_notes_are_at_the_bottom(page):
     results_y = page.eval_on_selector("#results", "e => e.getBoundingClientRect().top + scrollY")
     assert chips_y < results_y < notes_y
     assert "Greyed out" in page.inner_text("#racenote")
+
+
+def test_driver_card_shows_team_colour_and_a_correctly_sized_flag(page):
+    pick_race(page, "Suzuka")
+    box = page.eval_on_selector("#drivercard svg.flag", "e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }")
+    assert 20 <= box[0] <= 40 and 12 <= box[1] <= 30, box
+    assert "Max Verstappen" in page.inner_text("#drivercard")
+    assert page.eval_on_selector("#drivercard", "e => getComputedStyle(e).borderLeftColor") == "rgb(54, 113, 198)"
+    small = page.eval_on_selector("#plantitle svg.flag", "e => e.getBoundingClientRect().width")
+    assert small < 30
+    assert page.eval_on_selector_all("#stintchart svg.flag", "els => els.length") == 19

@@ -169,3 +169,14 @@ def test_safety_car_time_correction_closes_most_of_the_in_sample_gap():
     for name in ("Zandvoort", "Interlagos"):
         raw, adj, cost = gaps[name]
         assert cost > 100 and adj < 0.35 * raw, (name, gaps[name])
+
+
+def test_every_driver_has_a_team_colour_and_a_flag_country():
+    import re
+
+    for r in webapi.races_summary():
+        if r["usable"]:
+            for d in webapi.race_detail(r["key"])["drivers"]:
+                assert re.fullmatch(r"#[0-9A-Fa-f]{6}", d["colour"]), d
+                assert d["country"] in {"THA", "ESP", "ITA", "GBR", "BRA", "ARG", "AUS", "FRA", "GER", "NZL", "MON", "CAN", "JPN", "NED"}, d["acronym"]
+                assert d["name"] and d["team"]
