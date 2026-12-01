@@ -1,26 +1,65 @@
 # Pit Critic
 
-A tyre-strategy simulator and optimizer for 2025 Formula 1 races. Pick a race and driver, see the strategy the team
-actually ran, set your own pit plan, and compare the predicted race time with the real one and with the fastest plan a
-dynamic-programming optimizer finds under the same model.
+A tyre-strategy simulator and optimizer for 2025 Formula 1 races. I built it because I keep thinking "they should have
+pitched earlier" after a race, and I wanted to test whether I could do better. You pick a race and driver, see the strategy
+the team actually ran, set your own pit plan, and compare the predicted race time with the real one and with the fastest
+plan a dynamic-programming optimizer finds under the same model.
 
-Author: Sindhu Sannabhadti (solo project).
+Sindhu Sannabhadti (solo project). I directed the work and made the model, scope and threshold decisions; the code was
+written with Claude Code, and the agent log (what I accepted, corrected and rejected, with commit links) is in
+`results/agent_log.md`.
 
 ## Headline result
 
-The pre-registered held-out backtest **failed**. Thresholds were committed in `backtest_threshold.toml` before any
-backtest code existed, then the backtest was run once:
+The pre-registered held-out backtest **failed**. I committed the thresholds in `backtest_threshold.toml` before any
+backtest code existed, then ran the backtest once:
 
 | Gated race | Median held-out error (limit) | Worst driver (cap 25 s) | Result |
 |---|---|---|---|
-| Suzuka | 9.86 s (10.0 s) | 17.7 s | pass |
-| Monza | 9.40 s (10.0 s) | 26.0 s | fail (worst driver) |
+| Suzuka | 9.86 s (10.0 s) | 17.7 s | pass, narrowly |
+| Monza | 9.40 s (10.0 s) | 26.0 s | fail: 26.0 s vs a 25 s cap, driven by one driver |
 | Shanghai | 11.10 s (9.558 s) | 21.6 s | fail (median) |
 
-All three had to pass, so the verdict is FAIL. A post-hoc lap-1 penalty (labelled "v2", chosen after seeing v1)
-removes most of the systematic bias, but it does not change the verdict. Full numbers, the written prediction for v2 and
-how it scored, and process errors are in `results/run_log.md`. The model is good enough to compare compound and
-stop-count choices, not to pick the exact lap to pit.
+All three had to pass, so the verdict is FAIL. What the numbers do and do not show:
+
+- **The backtest did not show that the model can rank strategies.** Its errors (a median of about 9 to 11 s) are comparable
+  to the 1-stop vs 2-stop gaps it would need to resolve (Suzuka 13.8 s, Monza 20.9 s, Shanghai 9.6 s), and at Shanghai the
+  median error is larger than the gap. Treat the tool as a way to explore tyre-strategy trade-offs, not as advice.
+- **At Suzuka and Monza the error is mostly one consistent bias.** Predicted times were faster than official for 96% (Suzuka)
+  and 98% (Monza) of held-out predictions, by a median of about 9 to 10 s. Shanghai is different: the median bias is
+  about 8 s, but only 62% of its predictions are too fast, and a few drivers (#1, #31, #87) are predicted 13 to 29 s too slow.
+- **Suzuka's pass is marginal** (9.86 s against a 10 s limit).
+- **Monza's failure is one driver.** #22 was held out in 10 splits and was between 25 and 32 s too fast in every one of them.
+- **The lap-1 fix explains about two-thirds of the bias.** Lap 1 is about 6 to 7 s slower than a normal lap and the original
+  model ignored that. A lap-1 penalty ("v2") removes about 63 to 69% of the median bias, and all three races would have passed with
+  it. But I chose it after seeing v1 fail, so it is evidence about why v1 failed, not a pass.
+
+Full numbers, my written prediction for v2 and how it scored (seven of nine ranges held, one sentence of mine was wrong), and
+the process errors are in `results/run_log.md`.
+
+### Checking that the pre-registration is real
+
+The order of events can be checked in git:
+
+```
+git log --follow --format='%h %ad %s' -- backtest_threshold.toml
+git merge-base --is-ancestor 983bf89 3f986c4 && git merge-base --is-ancestor c2c2931 3f986c4 && echo ok
+```
+
+- `983bf89`: thresholds, scope, exclusions and seeds first committed.
+- `c2c2931`: one later edit, made before any backtest code or run. It changed the held-out pace estimate from the mean to the
+  median of first-stint residuals, added the 5-clean-lap minimum, and added the screening note and run-once policy.
+- `3f986c4`: the commit that first adds `backtest.py`. The one run is recorded in `5cd0196`.
+
+`backtest.py` also refuses to run unless the toml is committed and unmodified (`prereg.py`, `tests/test_prereg.py`).
+Commit timestamps are set locally, so the ancestry check, not the dates, is the evidence.
+
+### Evidence the backtest can catch a real failure
+
+Before running anything I wrote down that Interlagos (4 safety-car and 2 VSC laps) should be under-predicted by about
+205 s, because the simulator cannot see time lost behind a safety car. The backtest gave a median error of −210.8 s.
+The safety-car time correction in the UI is **not** validation of anything: it is computed from the same race it is
+then scored on, so it is a display aid only.
 
 ## Run it
 
@@ -66,11 +105,13 @@ lists them and why.
 
 ## Limits and caveats
 
-- **Backtest scope.** Only Suzuka, Monza and Shanghai were gated (the bottom of the proposal's 3 to 5). Races beyond the
-  seven examined were not screened against the owner's selection criteria. Races with safety-car or VSC laps were excluded
-  from the gate: the simulator only knows green-flag lap times.
-- **Post-hoc, not pre-registered, not backtested:** the lap-1 penalty and the UI's safety-car time correction. Both are
-  display options and are labelled as such.
+- **Backtest scope.** Only Suzuka, Monza and Shanghai were gated (the bottom of my proposal's 3 to 5), and they are not
+  equally strong. Monza has only 9 eligible drivers, so each split scores just 4; it would not have met my own later criterion
+  of at least 12 eligible drivers, and I gated it because I had chosen it before writing that criterion. Suzuka scores 8 drivers
+  per split and Shanghai 6. I did not screen the other races against my selection criteria. Races with safety-car or VSC laps
+  were excluded from the gate because the simulator only knows green-flag lap times.
+- **Post-hoc, not pre-registered:** the lap-1 penalty (v2) and the UI's safety-car time correction. Neither is validated: v2 was
+  chosen after v1 failed, and the safety-car correction was never backtested. Both are labelled as such in the UI.
 - **"vs official" in the UI is in-sample** (fitted on the same race), so it flatters the model.
 - The lap-1 penalty is a field-wide constant; real lap-1 loss grows with grid position, so it overshoots front-row drivers.
 - Driver nationalities for the flags are typed by hand (OpenF1 has none). Flags are simple SVG approximations.
