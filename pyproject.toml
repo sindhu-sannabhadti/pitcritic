@@ -1,7 +1,7 @@
 [project]
 name = "pitcritic"
 version = "0.1.0"
-description = "Add your description here"
+description = "Tyre-strategy simulator and optimizer for 2025 Formula 1 races, with a pre-registered held-out backtest."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
