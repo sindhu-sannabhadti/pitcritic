@@ -47,9 +47,15 @@
   .chip.info { background:#e0e7ff; color:#1e3a8a; }
   .chip a { color:inherit; }
   #banners .banner:first-child, #drivernote .banner:first-child { margin-top:0; }
+  .topgrid { display:grid; grid-template-columns:1fr 270px; gap:14px; margin-top:14px; align-items:stretch; }
+  .topgrid section { margin-top:0; }
+  .topright { display:flex; align-items:center; justify-content:center; }
+  .controls label.racepick { flex:1 1 100%; }
+  #race { width:100%; }
+  @media (max-width: 760px) { .topgrid { grid-template-columns:1fr; } }
   .top { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
   .topmain { flex:1 1 420px; min-width:0; }
-  #map { width:230px; }
+  #map { width:100%; max-width:240px; }
   #map svg { height:150px; }
   #map .note { margin-top:2px; }
   .banner.info { background:#e0e7ff; color:#1e3a8a; }
@@ -77,18 +83,18 @@
       </ul>
     </details>
   </section>
-  <section>
-    <div class="controls">
-      <label>Race <select id="race"></select></label>
-      <label>Driver <select id="driver"></select></label>
-      <label class="check"><input type="checkbox" id="lap1"> add lap-1 penalty (post-hoc v2, not pre-registered)</label>
-      <label class="check" id="sclabel" style="display:none"><input type="checkbox" id="sc" checked> add estimated safety-car/VSC time back (post-hoc, not backtested)</label>
-    </div>
-    <div class="top">
-      <div class="topmain"><div id="chips"></div></div>
-      <div id="map"></div>
-    </div>
-  </section>
+  <div class="topgrid">
+    <section class="topleft">
+      <div class="controls">
+        <label class="racepick">Race <select id="race"></select></label>
+        <label>Driver <select id="driver"></select></label>
+        <label class="check"><input type="checkbox" id="lap1"> add lap-1 penalty (post-hoc v2, not pre-registered)</label>
+        <label class="check" id="sclabel" style="display:none"><input type="checkbox" id="sc" checked> add estimated safety-car/VSC time back (post-hoc, not backtested)</label>
+      </div>
+      <div id="chips"></div>
+    </section>
+    <section class="topright"><div id="map"></div></section>
+  </div>
 
   <section>
     <h2>Real strategies <span class="muted" style="font-weight:400;color:var(--muted)">(click a row to pick that driver)</span></h2>
