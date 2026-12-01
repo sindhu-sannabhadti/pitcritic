@@ -180,3 +180,12 @@ def test_every_driver_has_a_team_colour_and_a_flag_country():
                 assert re.fullmatch(r"#[0-9A-Fa-f]{6}", d["colour"]), d
                 assert d["country"] in {"THA", "ESP", "ITA", "GBR", "BRA", "ARG", "AUS", "FRA", "GER", "NZL", "MON", "CAN", "JPN", "NED"}, d["acronym"]
                 assert d["name"] and d["team"]
+
+
+def test_font_route_serves_only_the_bundled_ttf_files(server):
+    ok = urllib.request.urlopen(server + "/fonts/TitilliumWeb-Regular.ttf")
+    assert ok.status == 200 and ok.read(4) == b"\x00\x01\x00\x00"
+    for bad in ("/fonts/OFL.txt", "/fonts/nope.ttf", "/fonts/..%2fapp.py", "/fonts/%2e%2e/index.html"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(server + bad)
+        assert e.value.code == 404, bad
