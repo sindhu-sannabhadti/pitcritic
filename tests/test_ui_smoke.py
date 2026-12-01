@@ -88,3 +88,8 @@ def test_titillium_web_is_bundled_and_applied_and_f1_font_is_only_a_local_option
     h1 = page.evaluate("getComputedStyle(document.querySelector('h1')).fontFamily")
     assert h1.index("Formula1") < h1.index("Titillium Web")
     assert page.errors == []
+
+
+def test_title_has_checkered_flag_and_race_car(page):
+    text = page.inner_text("h1")
+    assert "🏁" in text and "🏎" in text and "PIT CRITIC" in text.upper()
